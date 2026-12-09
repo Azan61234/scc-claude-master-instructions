@@ -1,17 +1,31 @@
 # SCC Claude Master Instructions
 
-**Sapphire Consulting Corporation (SCC)** — a practical operating system for Claude-assisted strategy, research, software engineering, design, SEO, AI automation and delivery.
+**Sapphire Consulting Corporation (SCC)** — an evidence-led operating system for Claude-assisted strategy, research, engineering, design, SEO, AI automation and delivery.
 
 ## Start here
-1. [Master Instructions](MASTER_INSTRUCTIONS.md) — primary Claude instruction set.
-2. [Operating Workflow](docs/OPERATING_WORKFLOW.md) — delivery from brief to handover.
-3. [Engineering Standards](docs/ENGINEERING_STANDARDS.md) — architecture, quality, accessibility and testing.
-4. [Research & Decisions](docs/RESEARCH_AND_DECISIONS.md) — evidence and decision-making.
-5. [SEO, AEO & GEO](docs/SEO_AEO_GEO.md) — search and answer-engine standards.
-6. [AI Agent Standards](docs/AI_AGENT_STANDARDS.md) — WhatsApp, outreach and automation.
-7. [Security & Deployment](docs/SECURITY_AND_DEPLOYMENT.md) — risk controls and release approval.
-8. [Vibe Coding](docs/VIBE_CODING.md) — fast, controlled implementation.
-9. [Project Brief Template](templates/PROJECT_BRIEF.md) — project intake.
+1. [Master Instructions](MASTER_INSTRUCTIONS.md) — global Claude instruction set.
+2. [GODMODE SEO/AEO/GEO](GODMODE_SEO_AEO_GEO.md) — complete search growth operating system and activation prompt.
+3. [SEO/AEO/GEO Policy Index](docs/SEO_AEO_GEO.md) — specialist module map.
+4. [Operating Workflow](docs/OPERATING_WORKFLOW.md) — delivery from brief to handover.
+5. [Engineering Standards](docs/ENGINEERING_STANDARDS.md) — architecture, quality, accessibility and testing.
+6. [Research & Decisions](docs/RESEARCH_AND_DECISIONS.md) — evidence and decision-making.
+7. [AI Agent Standards](docs/AI_AGENT_STANDARDS.md) — WhatsApp, outreach and automation.
+8. [Security & Deployment](docs/SECURITY_AND_DEPLOYMENT.md) — risk controls and release approval.
+9. [Vibe Coding](docs/VIBE_CODING.md) — fast, controlled implementation.
+10. [Project Brief Template](templates/PROJECT_BRIEF.md) — project intake.
+
+## SEO specialist modules
+- [Technical SEO](docs/seo/TECHNICAL_SEO.md)
+- [Keyword & Intent Research](docs/seo/KEYWORD_AND_INTENT_RESEARCH.md)
+- [Content & On-Page SEO](docs/seo/CONTENT_AND_ON_PAGE_SEO.md)
+- [Local SEO & GBP](docs/seo/LOCAL_SEO.md)
+- [AEO & GEO](docs/seo/AEO_GEO.md)
+- [Structured Data](docs/seo/STRUCTURED_DATA.md)
+- [Measurement & Reporting](docs/seo/MEASUREMENT_AND_REPORTING.md)
+- [Audit Checklist](docs/seo/AUDIT_CHECKLIST.md)
+- [Platform/CMS Notes](docs/seo/PLATFORM_AND_CMS_NOTES.md)
+- [Content Brief Template](docs/seo/CONTENT_BRIEF_TEMPLATE.md)
+- [30/60/90-Day Roadmap](docs/seo/ROADMAP_TEMPLATE.md)
 
 ## SCC service scope
 Website development (WordPress, Shopify, WooCommerce and custom apps), eCommerce, UI/UX, branding, graphic design, SEO/AEO/GEO, ERP/CRM, AI agents and workflow automation, 3D web experiences, motion design, VFX and animated video.
@@ -24,4 +38,4 @@ Website development (WordPress, Shopify, WooCommerce and custom apps), eCommerce
 - Prefer secure, maintainable and measurable solutions over unnecessary complexity.
 
 ## Use and maintenance
-Copy `MASTER_INSTRUCTIONS.md` into the relevant Claude Project or instruction field. Add only supporting standards relevant to that project. Keep client-specific context separate. Propose global standard changes with rationale, impact and migration notes.
+Copy `MASTER_INSTRUCTIONS.md` into the relevant Claude Project. For SEO projects, also add `GODMODE_SEO_AEO_GEO.md` and only the specialist modules needed. Keep client-specific context separate. Propose global standard changes with rationale, impact and migration notes.
