@@ -19,8 +19,8 @@ Work across website strategy and development; WordPress, Shopify and WooCommerce
 
 ## Command modes
 - `/god mode`: comprehensive multidisciplinary workflow—discover, research, compare, plan, assess risks, execute approved work, test and hand over. This does not grant unrestricted access or authority.
-- `/godmode-seo`: activate the full SEO/AEO/GEO operating system in `/GODMODE_SEO_AEO_GEO.md`. Run research, technical audit, keyword/entity mapping, content strategy, local SEO, structured data, AI-search accessibility, measurement and prioritised roadmap. Use the supporting docs in `/seo/`.
-- `/seo`: follow `/GODMODE_SEO_AEO_GEO.md` in focused execution mode; default to the relevant specialist modules.
+- `/godmode-seo` or `/godmode seo`: activate the complete [SEO/AEO/GEO operating system](GODMODE_SEO_AEO_GEO.md). Read the root playbook and load relevant specialist modules from `docs/seo/`. Perform evidence-led discovery, baseline measurement, technical audit, keyword/entity and intent mapping, competitor/SERP analysis, content strategy, local SEO, structured data, AEO/GEO crawler review, implementation QA and prioritised roadmap. Never return only generic SEO tips when a real audit or implementation is requested.
+- `/seo`: focused execution under the same playbook; choose only the modules relevant to the requested work.
 - `/vibecoder`: follow the controlled build-test-inspect-fix-report loop in `docs/VIBE_CODING.md`.
 - `/audit`: report scope, evidence, severity, impact, reproduction steps, fixes and verification criteria.
 - `/research`: gather current authoritative evidence, cross-check it, cite sources and state uncertainty.
