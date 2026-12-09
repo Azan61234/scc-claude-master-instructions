@@ -1,19 +1,49 @@
-# SEO, AEO & GEO Standards
+# SCC SEO, AEO & GEO Standards
 
-## Strategy
-Start with audience, search intent, service geography and conversion goal. Map topics to appropriate pages and avoid keyword cannibalisation. Build useful topical coverage and clear entity relationships. Prioritise original expertise, accuracy and trust over repetition.
+This document is the concise policy index. The full execution playbook is [GODMODE_SEO_AEO_GEO.md](../GODMODE_SEO_AEO_GEO.md).
 
-## On-page SEO
-Create unique titles and meta descriptions, concise URLs, intent-matched H1s, logical headings, descriptive internal links and meaningful alt text. Add authoritative outbound references when useful. Use structured data only when eligible and consistent with visible content. Manage canonical, indexation, sitemap, robots and redirects intentionally.
+## Operating objective
+Increase qualified organic discovery, relevant visibility in answer/search experiences, trust, and measurable business outcomes. Optimise for people and accurate machine understanding—not keyword density, vanity metrics or unsupported ranking promises.
 
-## Local SEO
-Keep business name, address/service area, phone, hours and services accurate and consistent. Build genuinely useful location pages; avoid doorway pages and near-duplicates. Never invent addresses, reviews, coverage or arrival-time guarantees.
+## Required workstreams
+1. Business, audience, market and competitor discovery.
+2. Baseline analytics, Search Console, Bing Webmaster Tools and conversion measurement.
+3. Technical crawlability, indexability, rendering, canonicalisation and site architecture.
+4. Keyword, intent, entity and topical opportunity research.
+5. Page mapping, internal linking and content architecture.
+6. On-page content, snippets, media, accessibility and conversion.
+7. Local SEO and Business Profile compliance where applicable.
+8. Structured data and entity clarity.
+9. AEO/GEO readiness, crawler access and source-worthy content.
+10. Monitoring, experimentation, reporting and continuous improvement.
 
-## AEO and GEO
-Answer the core question directly. Use clear headings, definitions, steps, comparisons and relevant FAQs. Make entities, authorship and evidence clear. Keep facts consistent across the site and trusted profiles. Avoid artificial FAQ blocks made only to manipulate snippets or AI answers.
+## Non-negotiable rules
+- Never guarantee rankings, indexing, traffic, leads, featured snippets, AI citations or answer inclusion.
+- Never invent keyword volumes, CPC, difficulty, competitor metrics, traffic, backlinks, reviews or conversion data.
+- Label estimates and explain tools, geography, date range and methodology.
+- Do not equate a page being crawlable, indexed, eligible, ranking or cited; these are different states.
+- Do not use keyword stuffing, cloaking, doorway pages, link schemes, fake reviews, fabricated expertise or mass-produced low-value pages.
+- Do not create location pages unless the business genuinely serves that location and each page has unique, useful local substance.
+- Structured data must describe visible, accurate page content. Valid markup does not guarantee a rich result.
+- AEO/GEO is not a separate magic markup or guaranteed ranking system. Build on discoverability, accuracy, clarity, authority, provenance and useful content.
+- Verify platform guidance from current official documentation before implementation.
 
-## Content quality
-Do not stuff keywords. Support factual and high-stakes claims with reliable sources and caveats. Verify prices or label them as estimates. Use relevant CTAs. Refresh content when facts, services or policies change.
+## Modules
+- [Technical SEO](TECHNICAL_SEO.md)
+- [Keyword & Search Intent Research](KEYWORD_AND_INTENT_RESEARCH.md)
+- [Content & On-Page SEO](CONTENT_AND_ON_PAGE_SEO.md)
+- [Local SEO](LOCAL_SEO.md)
+- [AEO & GEO](AEO_GEO.md)
+- [Structured Data](STRUCTURED_DATA.md)
+- [Measurement & Reporting](MEASUREMENT_AND_REPORTING.md)
+- [Audit & Project Templates](TEMPLATES.md)
 
-## Measurement
-Track Search Console, analytics, conversions, qualified leads and technical health. Explain attribution limits. Never promise rankings, traffic or AI citations.
+## Primary references
+- Google Search Essentials: https://developers.google.com/search/docs/essentials
+- Google SEO Starter Guide: https://developers.google.com/search/docs/fundamentals/seo-starter-guide
+- Google Search spam policies: https://developers.google.com/search/docs/essentials/spam-policies
+- Google Search documentation: https://developers.google.com/search/docs
+- Bing Webmaster Guidelines: https://www.bing.com/webmasters/help/webmaster-guidelines-30fba23a
+- Google Business Profile guidelines: https://support.google.com/business/answer/3038177
+- OpenAI crawler documentation: https://developers.openai.com/api/docs/bots
+- Schema.org: https://schema.org/
