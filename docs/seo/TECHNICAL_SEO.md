@@ -63,6 +63,8 @@ Check server response, rendered DOM and rendered text. Ensure primary content, l
 Measure representative templates and real-user data when available. Review LCP, INP and CLS, image sizing, font loading, script cost, third-party tags, caching, compression, server response, layout shifts and mobile usability. Do not treat a single Lighthouse score as proof of ranking performance. Record field vs lab data, sample size, device and test conditions.
 
 ## 9. International SEO
+
+For Arabic, multilingual and RTL projects, also load [International, Arabic & RTL SEO](INTERNATIONAL_AND_ARABIC_SEO.md).
 When targeting multiple languages/regions:
 - Use separate, crawlable URLs for language variants where appropriate.
 - Implement reciprocal, valid hreflang clusters and self-references.
