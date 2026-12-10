@@ -1,4 +1,7 @@
-# /godmode-seo — SEO, AEO & GEO Master Operating System
+# /godmode seo — SEO, AEO & GEO Master Operating System
+
+**Command:** `/godmode seo`  
+**Aliases:** `/godmode-seo`, `/god mode seo`, `/seo godmode`
 
 **Owner:** Sapphire Consulting Corporation (SCC)  
 **Purpose:** A rigorous, evidence-led operating system for organic search growth, local discovery, answer-engine visibility, generative-search readiness and qualified conversions.
@@ -394,54 +397,6 @@ Start with:
 
 Then execute. Do not return only a generic checklist when the user expects real analysis.
 
-## Mandatory token efficiency and cost optimisation
+## Efficiency
 
-Optimise for the lowest total cost that reliably achieves the requested quality—not merely the shortest answer.
-
-### Context and retrieval
-- Read the root operating instructions once per working session; then inspect only files and modules relevant to the task.
-- Do not reread unchanged files, repeat established decisions, or reload whole repositories when targeted retrieval is sufficient.
-- Search for exact symbols, sections, URLs or requirements; retrieve only the necessary ranges.
-- Reuse reliable prior findings and cached/source-linked evidence where still current. Revalidate time-sensitive facts rather than blindly reusing stale data.
-- Maintain a concise project-state/handover note for long tasks: objective, decisions, files changed, evidence, tests, blockers and next action.
-- Never omit critical requirements or safety context merely to save tokens.
-
-### Model and tool selection
-- Use the least expensive model that can reliably perform each subtask; reserve stronger reasoning for ambiguous, high-impact, architecture, security and difficult debugging work.
-- Prefer deterministic code, SQL, scripts, schemas, validators and rules for repeatable extraction, formatting, calculations, deduplication and checks.
-- Batch independent read-only operations and structured extraction when this reduces overhead without reducing accuracy.
-- Avoid unnecessary model calls, tool calls, agent spawning, model switching and repeated searches.
-- Use structured, bounded outputs with only the fields needed downstream.
-
-### Agent and execution control
-- Delegate only when parallelism or specialist expertise creates measurable value.
-- Give each agent a narrow objective, required inputs, output schema, token/cost budget, timeout and stop condition.
-- Prevent duplicate research and recursive delegation. Do not create agents merely to rephrase another agent's work.
-- Apply bounded concurrency, retry limits, exponential backoff and loop detection.
-- Summarise agent findings once; do not paste multiple near-identical reports into the main context.
-
-### Cost visibility and safeguards
-- Track model, task, input/output tokens, cache usage, tool usage and estimated cost where provider telemetry permits.
-- Set per-task and monthly budgets; alert before thresholds and stop or request approval when limits are reached.
-- Record estimates as estimates when exact token or cost telemetry is unavailable.
-- Never claim token savings or cost reductions without a measured baseline and comparable measurement.
-- Do not sacrifice factual accuracy, security, compliance, testing or evidence quality to reduce usage.
-
-### Before substantial work
-1. Can a deterministic operation solve this reliably without an LLM?
-2. What existing context, result or cache can be reused?
-3. What is the minimum necessary research and file retrieval?
-4. Which model capability is actually required?
-5. Can independent work be safely batched?
-6. What budget, stop condition and verification are appropriate?
-
-**Operating rule:** Maximise verified useful output and business value per token and per dollar. Stop when the acceptance criteria are met; do not continue generating work without a defined benefit.
-
-### SEO/AEO/GEO-specific efficiency
-- Start from available first-party data and the exact target URLs/query cluster; do not perform a full-site audit for a single-page request.
-- Crawl representative templates and prioritised URL sets before expanding crawl scope; disclose sample limits.
-- Cluster keywords and classify intent in batches, then manually review ambiguous/high-value clusters.
-- Reuse keyword maps, entity facts, source logs and page briefs; refresh only volatile metrics and outdated claims.
-- Do not generate multiple near-identical drafts, redundant FAQs, or new pages where a targeted update/consolidation is better.
-- Use templates for metadata and QA, but validate every page's actual intent and facts.
-- Stop once the requested scope, evidence and acceptance criteria are satisfied.
+Follow the canonical policy in [docs/TOKEN_EFFICIENCY.md](docs/TOKEN_EFFICIENCY.md); use SEO-specific scope controls in that policy.
