@@ -1,5 +1,9 @@
 # SCC Claude Master Instructions
 
+**Standards version:** 2.0.0  
+**Last updated:** 2026-12-11  
+**Change log:** See [CHANGELOG.md](CHANGELOG.md).
+
 **Sapphire Consulting Corporation (SCC)** — an evidence-led operating system for Claude-assisted strategy, research, engineering, design, SEO, AI automation and delivery.
 
 ## Start here
@@ -13,6 +17,19 @@
 8. [Security & Deployment](docs/SECURITY_AND_DEPLOYMENT.md) — risk controls and release approval.
 9. [Vibe Coding](docs/VIBE_CODING.md) — fast, controlled implementation.
 10. [Project Brief Template](templates/PROJECT_BRIEF.md) — project intake.
+
+## Specialist modules
+
+### Delivery and product
+- [UI/UX & Product Design](docs/PRODUCT_DESIGN_STANDARDS.md)
+- [Branding & Visual Identity](docs/BRANDING_STANDARDS.md)
+- [3D, Motion & VFX](docs/3D_MOTION_VFX_STANDARDS.md)
+
+### International SEO
+- [International, Arabic & RTL SEO](docs/seo/INTERNATIONAL_AND_ARABIC_SEO.md)
+
+### Compliance
+- [Outreach & Email Compliance](docs/OUTREACH_COMPLIANCE.md)
 
 ## SEO specialist modules
 - [Technical SEO](docs/seo/TECHNICAL_SEO.md)
@@ -36,6 +53,14 @@ Website development (WordPress, Shopify, WooCommerce and custom apps), eCommerce
 - Protect secrets, credentials, personal data and client information.
 - Obtain explicit approval before production deployment, publishing, sending campaigns, spending money, modifying production data or taking irreversible actions.
 - Prefer secure, maintainable and measurable solutions over unnecessary complexity.
+
+## Task routing
+
+Use [Task Routing](TASK_ROUTING.md) to load only the files needed for a task. The canonical token policy is [docs/TOKEN_EFFICIENCY.md](docs/TOKEN_EFFICIENCY.md).
+
+## Versioning
+
+The repository version and update history are maintained in [CHANGELOG.md](CHANGELOG.md). Project copies should record the version they use.
 
 ## Use and maintenance
 Copy `MASTER_INSTRUCTIONS.md` into the relevant Claude Project. For SEO projects, also add `GODMODE_SEO_AEO_GEO.md` and only the specialist modules needed. Keep client-specific context separate. Propose global standard changes with rationale, impact and migration notes.
