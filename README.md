@@ -6,6 +6,10 @@
 
 **Sapphire Consulting Corporation (SCC)** — an evidence-led operating system for Claude-assisted strategy, research, engineering, design, SEO, AI automation and delivery.
 
+## Claude Skill ZIP
+
+The repository root includes [`SKILL.md`](SKILL.md), the required Claude Agent Skill entrypoint. To create an uploadable ZIP, place `SKILL.md` and the supporting instruction files it references at the ZIP root (preserving the `docs/` and `templates/` directories). The skill uses the repository's task-routing map and specialist documentation rather than duplicating every policy in the skill file.
+
 ## Start here
 1. [Master Instructions](MASTER_INSTRUCTIONS.md) — global Claude instruction set.
 2. [GODMODE SEO/AEO/GEO](GODMODE_SEO_AEO_GEO.md) — complete search growth operating system and activation prompt.
