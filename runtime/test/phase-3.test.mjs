@@ -55,7 +55,7 @@ test("evaluation suite reports deterministic assertion outcomes", async () => {
       { type: "status_equals", value: "succeeded" },
       { type: "text_includes", value: "hello" }
     ] },
-    { id: "bad", input: {}, assertions: [{ type: "field_equals", path: "status", value: "succeeded" }] }
+    { id: "bad", input: {}, assertions: [{ type: "field_equals", path: "status", value: "failed" }] }
   ] }, executeCase: async input => ({ status: "succeeded", text: input.prompt ?? "other" }) });
   assert.equal(report.total, 2);
   assert.equal(report.passed, 1);
