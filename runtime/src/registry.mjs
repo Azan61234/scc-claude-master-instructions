@@ -1,8 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-export function loadAgentRegistry({ registryPath = "../registry/core-agents.json" } = {}) {
-  const resolved = path.resolve(process.cwd(), registryPath);
+const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+export function loadAgentRegistry({ registryPath = path.join(packageRoot, "registry/core-agents.json") } = {}) {
+  const resolved = path.resolve(registryPath);
   const data = JSON.parse(fs.readFileSync(resolved, "utf8"));
   if (!Array.isArray(data.agents)) throw new Error("Registry must contain an agents array");
   return data;
