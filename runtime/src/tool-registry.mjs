@@ -30,6 +30,7 @@ export function createToolRegistry(definitions = []) {
     if (!tool || !NAME.test(tool.name ?? "") || tools.has(tool.name)) throw new TypeError("Tool names must be unique and match the safe naming pattern");
     if (!tool.description || !tool.inputSchema || typeof tool.execute !== "function") throw new TypeError(`Tool ${tool.name} requires description, inputSchema and execute`);
     if (!["read", "write"].includes(tool.effect)) throw new TypeError(`Tool ${tool.name} effect must be read or write`);
+    if (tool.effect === "write" && (typeof tool.target !== "string" || !tool.target.trim())) throw new TypeError(`Write tool ${tool.name} requires a fixed target scope`);
     tools.set(tool.name, Object.freeze({ ...tool }));
   }
   return {
@@ -56,7 +57,9 @@ export async function dispatchToolCall({ toolCall, registry, allowedTools = [], 
     return { status: "invalid_input", reason: error.message };
   }
   if (tool.effect === "write") {
-    if (!approvalRequest || approvalRequest.action !== `tool:${tool.name}`) return { status: "approval_required", reason: "write_tool_requires_payload_bound_approval" };
+    if (!approvalRequest || approvalRequest.action !== `tool:${tool.name}` || approvalRequest.target !== tool.target) {
+      return { status: "approval_required", reason: "write_tool_requires_matching_action_target_and_payload_approval" };
+    }
     const check = verifyApproval({
       request: approvalRequest,
       approval,
