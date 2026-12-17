@@ -39,7 +39,7 @@ The current registry is a starter set of logical specialists, not 1,000 running 
 
 ## Optional runtime foundation
 
-The `runtime/` package contains deterministic specialist discovery, model-tier routing, per-task budget controls, payload-bound approval checks and safe task planning. It does not yet call Anthropic, spawn agent sessions, execute external tools or persist memory.
+The `runtime/` package includes deterministic specialist discovery, model-tier routing, token budgets, payload-bound approvals, an Anthropic Messages API adapter, allowlisted tool contracts and a bounded single-task execution coordinator. Model tool calls remain pending until explicitly dispatched through policy checks. Persistent memory, production tool integrations and multi-agent sessions are not implemented yet.
 
 Requirements: Node.js 22+.
 

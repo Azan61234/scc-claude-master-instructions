@@ -11,17 +11,17 @@ Select the least costly model configuration that reliably meets a task's accepta
 
 Provider model names, API identifiers, context limits, prices, feature support and lifecycle status change. The runtime must treat the model catalogue as versioned configuration and verify it against the provider's official documentation before release.
 
-As checked on 2026-12-17, Anthropic's public model documentation lists these API identifiers:
-- Fable 5: `claude-fable-5`
-- Opus 5: `claude-opus-5`
-- Sonnet 5: `claude-sonnet-5`
-- Haiku 4.5: `claude-haiku-4-5-20251001`
+As checked on 2026-12-17, Anthropic's official model overview recommends these current Claude API identifiers:
+- Fable 5.2: `claude-fable-5-2`
+- Opus 5.5: `claude-opus-5-5`
+- Sonnet 5.5: `claude-sonnet-5-5`
+- Haiku 5.5: `claude-haiku-5-5`
 
 Sources:
-- https://docs.anthropic.com/en/docs/about-claude/models/overview
-- https://docs.anthropic.com/en/docs/about-claude/model-deprecations
+- https://platform.claude.com/docs/en/models/overview
+- https://platform.claude.com/docs/en/about-claude/model-deprecations
 
-These are dated examples, not permanent constants. Never infer a model ID from a marketing name. Verify availability, API compatibility, region and account access at deployment time.
+The example runtime catalogue is refreshed to these IDs. They are versioned configuration, not permanent constants. Verify model lifecycle, account entitlement and provider access before live deployment; use the List Models API for account-specific availability.
 
 ## Default routing intent
 
