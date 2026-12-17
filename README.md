@@ -22,7 +22,7 @@ The repository root includes [`SKILL.md`](SKILL.md), the required Claude Agent S
 9. [Vibe Coding](docs/VIBE_CODING.md) — fast, controlled implementation.
 10. [Project Brief Template](templates/PROJECT_BRIEF.md) — project intake.
 
-## Specialist modules
+## Model-aware agent orchestration\n\n- [Intelligent Model Routing & Logical Agent Architecture](docs/INTELLIGENT_AGENT_ORCHESTRATION.md) — model tier guidance, 1,000+ logical specialist catalogue design, bounded delegation, memory layers, evaluation and runtime controls. This is an architecture specification, not an executable agent runtime.\n\n## Specialist modules
 
 ### Delivery and product
 - [UI/UX & Product Design](docs/PRODUCT_DESIGN_STANDARDS.md)
