@@ -112,9 +112,8 @@ export function createPostgresTaskStore({ pool } = {}) {
       if (!["succeeded", "failed", "cancelled"].includes(status)) {
         throw new TypeError("finish status must be terminal");
       }
-      if (!Number.isSafeInteger(fencingToken) || fencingToken < 1) {
-        throw new TypeError("A valid fencingToken is required");
-      }
+      const fence = typeof fencingToken === "bigint" ? fencingToken.toString() : String(fencingToken);
+      if (!/^[1-9][0-9]*$/.test(fence)) throw new TypeError("A valid fencingToken is required");
       return scoped(pool, { tenantId, projectId }, async (client, scope) => {
         const result = await client.query(
           `UPDATE scc_task_runs
@@ -124,7 +123,25 @@ export function createPostgresTaskStore({ pool } = {}) {
               AND worker_lease_owner = $5 AND fencing_token = $6
               AND status = 'running' AND worker_lease_until > NOW()
             RETURNING plan_id, task_id, status, attempt, fencing_token`,
-          [scope.tenantId, scope.projectId, planId, taskId, workerId, fencingToken, status, errorCode]
+          [scope.tenantId, scope.projectId, planId, taskId, workerId, fence, status, errorCode]
+        );
+        return result.rows[0] ?? null;
+      });
+    },
+    async renew({ tenantId, projectId, planId, taskId, workerId, fencingToken, leaseMs = 60_000 }) {
+      const fence = typeof fencingToken === "bigint" ? fencingToken.toString() : String(fencingToken);
+      if (!/^[1-9][0-9]*$/.test(fence)) throw new TypeError("A valid fencingToken is required");
+      if (typeof workerId !== "string" || workerId.length < 16 || workerId.length > 256) throw new TypeError("Invalid workerId");
+      if (!Number.isInteger(leaseMs) || leaseMs < 1000 || leaseMs > 300_000) throw new RangeError("leaseMs must be 1000-300000");
+      return scoped(pool, { tenantId, projectId }, async (client, scope) => {
+        const result = await client.query(
+          `UPDATE scc_task_runs
+              SET worker_lease_until = NOW() + ($7 * INTERVAL '1 millisecond'), updated_at = NOW()
+            WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4
+              AND worker_lease_owner = $5 AND fencing_token = $6
+              AND status = 'running' AND worker_lease_until > NOW()
+            RETURNING worker_lease_until`,
+          [scope.tenantId, scope.projectId, planId, taskId, workerId, fence, leaseMs]
         );
         return result.rows[0] ?? null;
       });
