@@ -40,7 +40,7 @@ The current registry is a starter set of logical specialists, not 1,000 running 
 
 ## Optional runtime foundation
 
-The `runtime/` package includes deterministic specialist discovery, model-tier routing, token budgets, payload-bound approvals, an Anthropic Messages API adapter, allowlisted tool contracts and a bounded single-task execution coordinator. Model tool calls remain pending until explicitly dispatched through policy checks. The Phase 3 memory service and deterministic evaluation foundation are implemented; durable PostgreSQL integration, production tool integrations and multi-agent sessions remain future work.
+The `runtime/` package includes deterministic specialist discovery, model-tier routing, token budgets, payload-bound approvals, an Anthropic Messages API adapter, allowlisted tool contracts, tenant-scoped memory, bounded specialist orchestration, PostgreSQL task state, Redis coordination and a transactional outbox/worker foundation. Model tool calls remain pending until explicitly dispatched through policy checks. Distributed execution is at-least-once and still requires real infrastructure integration tests and production operations controls.
 
 Requirements: Node.js 22+.
 
