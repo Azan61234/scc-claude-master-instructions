@@ -14,6 +14,7 @@ function harness({ claimResult = claim, finishResult = { status: "succeeded" }, 
   const taskStore = {
     claim: async args => { calls.push(["claim", args]); return claimResult; },
     finish: async args => { calls.push(["finish", args]); return finishResult; },
+    renew: async () => ({ worker_lease_until: new Date() }),
     get: async () => task
   };
   return { calls, worker: createTaskWorker({ queue, taskStore, workerId: "worker-token-123456", executeTask }) };
@@ -24,7 +25,7 @@ test("worker claims, executes, fences completion and acknowledges only after fin
   const result = await h.worker.handle({ messageId: "1-0", message });
   assert.equal(result.status, "succeeded");
   assert.deepEqual(h.calls.map(call => call[0]), ["claim", "finish", "ack"]);
-  assert.equal(h.calls[1][1].fencingToken, 7);
+  assert.equal(h.calls[1][1].fencingToken, "7");
 });
 
 test("worker does not acknowledge when another worker owns the active lease", async () => {
