@@ -68,8 +68,8 @@ export function createPostgresOutboxStore({ pool } = {}) {
                 AND published_at IS NULL
                 AND (locked_until IS NULL OR locked_until < NOW())
               ORDER BY created_at
-              FOR UPDATE SKIP LOCKED
               LIMIT $3
+              FOR UPDATE SKIP LOCKED
            )
            UPDATE scc_task_outbox AS outbox
               SET locked_by = $4,
