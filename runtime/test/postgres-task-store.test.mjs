@@ -42,6 +42,19 @@ test("task store enforces legal state transitions", async () => {
     tenantId: "tenant-a", projectId: "project-a", planId: "plan-1", taskId: "task-1", status: "running"
   });
   assert.equal(running.status, "running");
+  const requeued = await store.transition({
+    tenantId: "tenant-a", projectId: "project-a", planId: "plan-1", taskId: "task-1", status: "queued"
+  });
+  assert.equal(requeued.status, "queued");
+
+  await store.transition({
+    tenantId: "tenant-a", projectId: "project-a", planId: "plan-1", taskId: "task-1", status: "running"
+  });
+  const succeeded = await store.transition({
+    tenantId: "tenant-a", projectId: "project-a", planId: "plan-1", taskId: "task-1", status: "succeeded"
+  });
+  assert.equal(succeeded.status, "succeeded");
+
   await assert.rejects(() => store.transition({
     tenantId: "tenant-a", projectId: "project-a", planId: "plan-1", taskId: "task-1", status: "queued"
   }), /Invalid task transition/);
