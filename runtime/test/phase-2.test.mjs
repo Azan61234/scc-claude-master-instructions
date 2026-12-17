@@ -38,7 +38,7 @@ test("write tools require approval bound to the exact tool payload", async () =>
   let calls = 0;
   const registry = createToolRegistry([{ name: "update_record", description: "Update record",
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
-    effect: "write", execute: async () => { calls += 1; return "updated"; } }]);
+    effect: "write", target: "test-system", execute: async () => { calls += 1; return "updated"; } }]);
   const toolCall = { name: "update_record", input: { id: "42" } };
   const pending = await dispatchToolCall({ toolCall, registry, allowedTools: ["update_record"] });
   assert.equal(pending.status, "approval_required");
