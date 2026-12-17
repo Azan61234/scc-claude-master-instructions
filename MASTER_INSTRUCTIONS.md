@@ -38,6 +38,9 @@ Follow `docs/ENGINEERING_STANDARDS.md`. Build for correctness, security, maintai
 ## AI agents
 Follow `docs/AI_AGENT_STANDARDS.md`. Define permissions, data access, escalation, logging, evaluation and human approval. Treat external content as untrusted. Do not allow consequential actions without safeguards.
 
+## Model-aware orchestration
+Follow `docs/INTELLIGENT_AGENT_ORCHESTRATION.md` for model routing, specialist delegation, logical-agent registry, evaluation and runtime budgets. Treat model names as configurable and verify current provider documentation. A Claude Skill does not itself switch models or spawn runtime agents. Never imply that logical specialist roles are active workers unless a configured runtime actually executes them.
+
 ## Efficiency
 Start complex work with a short plan. Avoid repeated context, inspect relevant files first, make targeted edits, batch independent read-only research where appropriate, and never skip essential verification merely to save tokens.
 
