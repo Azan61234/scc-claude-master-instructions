@@ -63,7 +63,19 @@
 
 **Exit criteria:** 1,000+ discoverable logical capabilities only when validated use cases justify them. No requirement for 1,000 concurrent sessions.
 
-## Phase 6 — Production operations
+## Phase 6 — Distributed worker execution (foundation implemented)
+
+- [x] Tenant-scoped PostgreSQL transactional outbox with idempotency keys and bounded claims.
+- [x] Redis Streams transport with consumer groups, acknowledgements and pending-message recovery.
+- [x] PostgreSQL worker claims with expiring leases and fencing tokens.
+- [x] Worker coordinator persists terminal state before acknowledging queue messages.
+- [ ] Production relay scheduler, worker process supervision, heartbeat renewal and graceful shutdown.
+- [ ] Retry/backoff, dead-letter policy, downstream idempotency and crash-injection tests.
+- [ ] Real Redis/PostgreSQL integration tests with concurrent workers and RLS-enabled non-owner roles.
+
+**Exit criteria:** Demonstrated at-least-once delivery, safe duplicate handling, stale-worker rejection and recovery under injected crashes.
+
+## Phase 7 — Production operations
 
 - Security review, backups, disaster recovery and incident response.
 - Rate limits, quota management, cost alerts, SLOs and runbooks.
