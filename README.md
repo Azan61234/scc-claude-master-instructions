@@ -21,21 +21,36 @@ SCC is an evidence-led operating system for Claude-assisted strategy, research, 
 
 ## Hybrid orchestration architecture
 
-SCC is designed for a hybrid model: Claude-native Skills and specialist instructions remain the portable intelligence layer; an optional SCC runtime provides model routing, agent discovery, memory, execution controls, evaluation and telemetry.
+SCC combines Claude-native Skills and specialist instructions with an optional SCC runtime for model routing, agent discovery, memory, execution controls, evaluation and telemetry.
 
-- [Intelligent Agent Orchestration](docs/INTELLIGENT_AGENT_ORCHESTRATION.md) — architecture overview and boundaries.
-- [Model Routing Policy](docs/MODEL_ROUTING_POLICY.md) — model tiers, escalation and fallback.
-- [Agent Registry & Taxonomy](docs/AGENT_REGISTRY_AND_TAXONOMY.md) — scalable logical specialist catalogue.
-- [Core Agent Registry](registry/core-agents.json) — initial machine-readable specialist definitions.
-- [Agent Definition Schema](schemas/agent-definition.schema.json) — registry contract.
-- [Memory & Context Architecture](docs/MEMORY_AND_CONTEXT_ARCHITECTURE.md) — scoped project memory and retrieval.
-- [Evaluation & Benchmarking](docs/EVALUATION_AND_BENCHMARKING.md) — quality, safety, cost and latency measurement.
-- [Hybrid Runtime Architecture](docs/HYBRID_RUNTIME_ARCHITECTURE.md) — target runtime components and request lifecycle.
-- [Security Threat Model](docs/SECURITY_THREAT_MODEL.md) — trust boundaries and baseline mitigations.
-- [Implementation Roadmap](docs/IMPLEMENTATION_ROADMAP.md) — phased delivery and exit criteria.
-- [Example Model Catalogue](config/model-catalog.example.json) — dated provider ID examples; verify before deployment.
+- [Intelligent Agent Orchestration](docs/INTELLIGENT_AGENT_ORCHESTRATION.md)
+- [Model Routing Policy](docs/MODEL_ROUTING_POLICY.md)
+- [Agent Registry & Taxonomy](docs/AGENT_REGISTRY_AND_TAXONOMY.md)
+- [Core Agent Registry](registry/core-agents.json)
+- [Agent Definition Schema](schemas/agent-definition.schema.json)
+- [Memory & Context Architecture](docs/MEMORY_AND_CONTEXT_ARCHITECTURE.md)
+- [Evaluation & Benchmarking](docs/EVALUATION_AND_BENCHMARKING.md)
+- [Hybrid Runtime Architecture](docs/HYBRID_RUNTIME_ARCHITECTURE.md)
+- [Security Threat Model](docs/SECURITY_THREAT_MODEL.md)
+- [Implementation Roadmap](docs/IMPLEMENTATION_ROADMAP.md)
+- [Example Model Catalogue](config/model-catalog.example.json) — dated API ID examples; verify before deployment.
 
-The registry currently contains a starter set of logical specialists. It is not 1,000 running agents. Expand it only when distinct capabilities, permissions and evaluations justify new entries.
+The current registry is a starter set of logical specialists, not 1,000 running agents. Expand it only when distinct capabilities, permissions and evaluations justify new entries.
+
+## Optional runtime foundation
+
+The `runtime/` package contains deterministic specialist discovery, model-tier routing, per-task budget controls, payload-bound approval checks and safe task planning. It does not yet call Anthropic, spawn agent sessions, execute external tools or persist memory.
+
+Requirements: Node.js 22+.
+
+```bash
+node scripts/validate-agent-registry.mjs
+node --test tests/*.test.mjs
+cd runtime
+npm test
+```
+
+GitHub Actions validates the registry and runs the runtime tests on relevant changes.
 
 ## Specialist modules
 
@@ -59,20 +74,9 @@ The registry currently contains a starter set of logical specialists. It is not 
 ### Compliance
 - [Outreach & Email Compliance](docs/OUTREACH_COMPLIANCE.md)
 
-## Validation
-
-The starter registry is checked with dependency-free Node.js tooling:
-
-```bash
-node scripts/validate-agent-registry.mjs
-node --test tests/*.test.mjs
-```
-
-GitHub Actions runs these checks when registry, schema, validator or test files change.
-
 ## Claude Skill ZIP
 
-Package `SKILL.md` and the supporting files it references at the ZIP root, preserving `docs/`, `templates/`, `registry/`, `schemas/` and `config/` paths as needed. Do not upload only the entrypoint if the instructions reference supporting files that must be available at runtime.
+Package `SKILL.md` and the supporting files it references at the ZIP root, preserving required directory paths. Keep client-specific context separate from global standards.
 
 ## SCC service scope
 
@@ -87,6 +91,4 @@ Website development (WordPress, Shopify, WooCommerce and custom apps), eCommerce
 - Prefer secure, maintainable and measurable solutions over unnecessary complexity.
 - A Skill provides instructions; it does not itself switch models, spawn background agents or enforce runtime budgets.
 
-## Versioning and maintenance
-
-See [CHANGELOG.md](CHANGELOG.md). Keep client-specific context separate from global standards. Propose global changes with rationale, impact, migration notes and tests.
+See [CHANGELOG.md](CHANGELOG.md) for version history.
