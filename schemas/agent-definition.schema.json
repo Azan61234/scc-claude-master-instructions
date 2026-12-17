@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sapphire-cc.com/schemas/agent-definition.schema.json",
+  "title": "SCC Logical Agent Definition",
+  "description": "Versioned metadata contract for a discoverable SCC specialist capability. This does not itself execute an agent.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "name", "domain", "purpose", "inputs", "outputs", "tools", "model", "risk", "approval", "evaluation", "version", "status"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-z0-9]+([.-][a-z0-9]+)+$"},
+    "name": {"type": "string", "minLength": 3, "maxLength": 100},
+    "domain": {"type": "string", "minLength": 2, "maxLength": 80},
+    "purpose": {"type": "string", "minLength": 20, "maxLength": 500},
+    "accepts": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "default": []},
+    "excludes": {"type": "array", "items": {"type": "string"}, "uniqueItems": true, "default": []},
+    "inputs": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "outputs": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    "tools": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["preferred_tier", "escalation"],
+      "properties": {
+        "preferred_tier": {"enum": ["haiku", "sonnet", "opus", "fable", "deterministic"]},
+        "escalation": {"type": "string", "minLength": 10, "maxLength": 300}
+      }
+    },
+    "risk": {"enum": ["low", "medium", "high", "critical"]},
+    "approval": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "evaluation": {"type": "string", "minLength": 10, "maxLength": 300},
+    "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+    "owner": {"type": "string", "default": "SCC"},
+    "status": {"enum": ["draft", "active", "deprecated", "disabled"]}
+  }
+}
