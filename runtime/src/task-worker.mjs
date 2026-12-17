@@ -1,0 +1,77 @@
+const REQUIRED = ["tenantId", "projectId", "planId", "taskId", "idempotencyKey"];
+
+function validateMessage(message) {
+  for (const key of REQUIRED) {
+    if (typeof message?.[key] !== "string" || !message[key].trim()) {
+      throw new TypeError(`Task message requires ${key}`);
+    }
+  }
+}
+
+/**
+ * One-message worker coordinator. executeTask must resolve task input from a
+ * trusted application store; queue messages contain references only.
+ * PostgreSQL claim/fencing is the correctness boundary, not Redis delivery.
+ */
+export function createTaskWorker({ queue, taskStore, workerId, executeTask } = {}) {
+  if (typeof queue?.ack !== "function") throw new TypeError("queue.ack is required");
+  if (typeof taskStore?.claim !== "function" || typeof taskStore?.finish !== "function" ||
+      typeof taskStore?.get !== "function") {
+    throw new TypeError("taskStore.claim, finish and get are required");
+  }
+  if (typeof workerId !== "string" || workerId.length < 16 || workerId.length > 256) {
+    throw new TypeError("workerId must be 16-256 characters");
+  }
+  if (typeof executeTask !== "function") throw new TypeError("executeTask is required");
+
+  return Object.freeze({
+    async handle({ messageId, message, signal } = {}) {
+      if (typeof messageId !== "string" || !messageId.trim()) throw new TypeError("messageId is required");
+      validateMessage(message);
+      if (signal?.aborted) return { status: "cancelled", acknowledged: false };
+
+      const claim = await taskStore.claim({
+        tenantId: message.tenantId, projectId: message.projectId,
+        planId: message.planId, taskId: message.taskId, workerId
+      });
+      if (!claim) {
+        const existing = await taskStore.get({
+          tenantId: message.tenantId, projectId: message.projectId,
+          planId: message.planId, taskId: message.taskId
+        });
+        if (existing && ["succeeded", "failed", "cancelled"].includes(existing.status)) {
+          await queue.ack(messageId);
+          return { status: "duplicate_terminal", acknowledged: true };
+        }
+        return { status: "busy_or_not_claimable", acknowledged: false };
+      }
+
+      let terminalStatus = "succeeded";
+      let errorCode = null;
+      let result;
+      try {
+        result = await executeTask(Object.freeze({
+          tenantId: message.tenantId, projectId: message.projectId,
+          planId: message.planId, taskId: message.taskId,
+          idempotencyKey: message.idempotencyKey,
+          specialistId: claim.specialist_id,
+          fencingToken: Number(claim.fencing_token),
+          signal
+        }));
+        if (signal?.aborted) terminalStatus = "cancelled";
+      } catch (error) {
+        terminalStatus = signal?.aborted ? "cancelled" : "failed";
+        errorCode = typeof error?.code === "string" ? error.code.slice(0, 100) : "TASK_EXECUTION_FAILED";
+      }
+
+      const finished = await taskStore.finish({
+        tenantId: message.tenantId, projectId: message.projectId,
+        planId: message.planId, taskId: message.taskId, workerId,
+        fencingToken: Number(claim.fencing_token), status: terminalStatus, errorCode
+      });
+      if (!finished) return { status: "lease_lost", acknowledged: false };
+      await queue.ack(messageId);
+      return { status: terminalStatus, acknowledged: true, result: terminalStatus === "succeeded" ? result : undefined };
+    }
+  });
+}
