@@ -34,7 +34,7 @@ export function createTaskWorker({ queue, taskStore, workerId, executeTask, leas
 
       const claim = await taskStore.claim({
         tenantId: message.tenantId, projectId: message.projectId,
-        planId: message.planId, taskId: message.taskId, workerId
+        planId: message.planId, taskId: message.taskId, workerId, leaseMs
       });
       if (!claim) {
         const existing = await taskStore.get({
@@ -74,7 +74,7 @@ export function createTaskWorker({ queue, taskStore, workerId, executeTask, leas
       const finished = await taskStore.finish({
         tenantId: message.tenantId, projectId: message.projectId,
         planId: message.planId, taskId: message.taskId, workerId,
-        fencingToken: Number(claim.fencing_token), status: terminalStatus, errorCode
+        fencingToken: String(claim.fencing_token), status: terminalStatus, errorCode
       });
       if (!finished) return { status: "lease_lost", acknowledged: false };
       await queue.ack(messageId);
