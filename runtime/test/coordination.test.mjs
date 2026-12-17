@@ -14,7 +14,7 @@ test("Redis lease uses NX acquisition and owner-bound renewal/release scripts", 
   assert.equal(await leases.renew("plan:1", "owner-token-123456"), true);
   assert.equal(await leases.release("plan:1", "owner-token-123456"), true);
   assert.equal(calls[0][3].NX, true);
-  assert.match(calls[1][1].keys[0], /plan:1$/);
+  assert.match(calls[1][2].keys[0], /plan:1$/);
 });
 
 test("Redis lease validates identifiers, owner token and expiry bounds", async () => {
