@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — SCC 2.1.0 hybrid orchestration foundation
+- Added a verified, dated Anthropic model catalogue example with runtime override guidance; model IDs must be rechecked before deployment.
+- Added a machine-readable logical specialist registry, JSON Schema and dependency-free validation tooling.
+- Added hybrid runtime, model routing, memory/context, evaluation, security threat model and phased implementation specifications.
+- Added a starter set of specialist definitions as metadata, not claims of active runtime workers.
+- Repaired malformed literal newline sequences in the earlier orchestration draft's README, task routing and token policy.
+- Clarified the boundary between Claude-native Skills and runtime-enforced model switching, agent execution, memory, budgets and telemetry.
+- Added CI validation for the agent registry and tests.
+
+- Added an optional Node.js runtime foundation for deterministic model routing, registry discovery, per-task budget accounting, payload-bound approval checks and safe task planning.
+- Added runtime unit tests and expanded CI to execute them. No Anthropic API calls or external actions are performed by this foundation.
+
 ## 2.0.0 — 2026-12-11
 - Centralised token-efficiency rules in `docs/TOKEN_EFFICIENCY.md`; removed duplicated long policy sections.
 - Added task-to-file routing and an explicit fallback when repository access is unavailable.
