@@ -1,0 +1,39 @@
+{
+  "catalog_version": "1.0.0",
+  "verified_on": "2026-12-17",
+  "verification_source": "https://docs.anthropic.com/en/docs/about-claude/model-deprecations",
+  "note": "Example IDs observed in official Anthropic documentation on the verification date. Recheck model availability and account access before deployment. Runtime overrides take precedence.",
+  "provider": "anthropic",
+  "models": {
+    "fable": {
+      "api_id": "claude-fable-5",
+      "display_name": "Claude Fable 5",
+      "tier": "fable",
+      "intended_use": "Exceptional reasoning and difficult long-horizon tasks"
+    },
+    "opus": {
+      "api_id": "claude-opus-5",
+      "display_name": "Claude Opus 5",
+      "tier": "opus",
+      "intended_use": "Complex reasoning, architecture and difficult implementation"
+    },
+    "sonnet": {
+      "api_id": "claude-sonnet-5",
+      "display_name": "Claude Sonnet 5",
+      "tier": "sonnet",
+      "intended_use": "Balanced specialist execution"
+    },
+    "haiku": {
+      "api_id": "claude-haiku-4-5-20251001",
+      "display_name": "Claude Haiku 4.5",
+      "tier": "haiku",
+      "intended_use": "Fast, bounded, high-throughput tasks"
+    }
+  },
+  "override_environment_variables": {
+    "fable": "SCC_MODEL_FABLE",
+    "opus": "SCC_MODEL_OPUS",
+    "sonnet": "SCC_MODEL_SONNET",
+    "haiku": "SCC_MODEL_HAIKU"
+  }
+}
