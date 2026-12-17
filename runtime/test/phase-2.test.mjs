@@ -86,8 +86,10 @@ test("execution coordinator retries a transient provider failure only within con
 test("execution coordinator distinguishes its timeout from caller cancellation", async () => {
   const ledger = new BudgetLedger({ maxCalls: 1, maxInputTokens: 100, maxOutputTokens: 50, maxTotalTokens: 150 });
   const result = await executeTask({ provider: { createMessage: async (_request, { signal }) => new Promise((_, reject) => {
-    if (signal.aborted) reject(signal.reason);
-    else signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    const keepEventLoopAlive = setTimeout(() => reject(new Error("timeout signal was not raised")), 100);
+    const onAbort = () => { clearTimeout(keepEventLoopAlive); reject(signal.reason); };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
   }) }, budgetLedger: ledger, request: { model: "claude-test", messages: [], max_tokens: 20 },
   estimatedInputTokens: 10, timeoutMs: 5, maxRetries: 0 });
   assert.equal(result.status, "timed_out");
