@@ -13,7 +13,7 @@ function validateMessage(message) {
  * trusted application store; queue messages contain references only.
  * PostgreSQL claim/fencing is the correctness boundary, not Redis delivery.
  */
-export function createTaskWorker({ queue, taskStore, workerId, executeTask } = {}) {
+export function createTaskWorker({ queue, taskStore, workerId, executeTask, leaseMs = 60_000 } = {}) {
   if (typeof queue?.ack !== "function") throw new TypeError("queue.ack is required");
   if (typeof taskStore?.claim !== "function" || typeof taskStore?.finish !== "function" ||
       typeof taskStore?.get !== "function") {
@@ -23,6 +23,8 @@ export function createTaskWorker({ queue, taskStore, workerId, executeTask } = {
     throw new TypeError("workerId must be 16-256 characters");
   }
   if (typeof executeTask !== "function") throw new TypeError("executeTask is required");
+  if (!Number.isInteger(leaseMs) || leaseMs < 1000 || leaseMs > 300_000) throw new RangeError("leaseMs must be 1000-300000");
+  if (typeof taskStore.renew !== "function") throw new TypeError("taskStore.renew is required");
 
   return Object.freeze({
     async handle({ messageId, message, signal } = {}) {
@@ -56,6 +58,11 @@ export function createTaskWorker({ queue, taskStore, workerId, executeTask } = {
           idempotencyKey: message.idempotencyKey,
           specialistId: claim.specialist_id,
           fencingToken: String(claim.fencing_token),
+          renewLease: () => taskStore.renew({
+            tenantId: message.tenantId, projectId: message.projectId,
+            planId: message.planId, taskId: message.taskId, workerId,
+            fencingToken: String(claim.fencing_token), leaseMs
+          }),
           signal
         }));
         if (signal?.aborted) terminalStatus = "cancelled";
