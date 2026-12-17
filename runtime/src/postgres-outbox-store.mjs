@@ -32,11 +32,17 @@ export function createPostgresOutboxStore({ pool } = {}) {
   if (!pool || typeof pool.connect !== "function") throw new TypeError("A pg-compatible pool is required");
 
   return Object.freeze({
-    async enqueue({ tenantId, projectId, planId, taskId, idempotencyKey }) {
-      if (![planId, taskId, idempotencyKey].every(v => typeof v === "string" && v.trim())) {
-        throw new TypeError("planId, taskId and idempotencyKey are required");
+    async enqueue({ tenantId, projectId, planId, taskId, specialistId, idempotencyKey }) {
+      if (![planId, taskId, specialistId, idempotencyKey].every(v => typeof v === "string" && v.trim())) {
+        throw new TypeError("planId, taskId, specialistId and idempotencyKey are required");
       }
       return scoped(pool, { tenantId, projectId }, async (client, scope) => {
+        await client.query(
+          `INSERT INTO scc_task_runs (tenant_id, project_id, plan_id, task_id, specialist_id, status, attempt)
+           VALUES ($1, $2, $3, $4, $5, 'queued', 0)
+           ON CONFLICT (tenant_id, project_id, plan_id, task_id) DO NOTHING`,
+          [scope.tenantId, scope.projectId, planId, taskId, specialistId]
+        );
         const result = await client.query(
           `INSERT INTO scc_task_outbox
              (tenant_id, project_id, idempotency_key, plan_id, task_id, status)
