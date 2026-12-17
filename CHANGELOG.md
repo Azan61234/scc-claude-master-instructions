@@ -1,10 +1,13 @@
 # Changelog
 
-## Unreleased — Intelligent orchestration architecture
-- Added model-aware routing guidance for Haiku, Sonnet, Opus and Fable, with official model IDs treated as versioned configuration.
-- Added a 1,000+ logical specialist-agent registry design without implying 1,000 concurrently running agents.
-- Added bounded delegation contracts, hierarchical supervision, memory layers, evaluation metrics and runtime-enforced budget/security controls.
-- Clarified that Skill instructions do not themselves switch models, spawn agents or enforce runtime limits.
+## Unreleased — SCC 2.1.0 hybrid orchestration foundation
+- Added a verified, dated Anthropic model catalogue example with runtime override guidance; model IDs must be rechecked before deployment.
+- Added a machine-readable logical specialist registry, JSON Schema and dependency-free validation tooling.
+- Added hybrid runtime, model routing, memory/context, evaluation, security threat model and phased implementation specifications.
+- Added a starter set of specialist definitions as metadata, not claims of active runtime workers.
+- Repaired malformed literal newline sequences in the earlier orchestration draft's README, task routing and token policy.
+- Clarified the boundary between Claude-native Skills and runtime-enforced model switching, agent execution, memory, budgets and telemetry.
+- Added CI validation for the agent registry and tests.
 
 ## 2.0.0 — 2026-12-11
 - Centralised token-efficiency rules in `docs/TOKEN_EFFICIENCY.md`; removed duplicated long policy sections.
