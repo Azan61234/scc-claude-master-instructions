@@ -1,4 +1,4 @@
-name: Validate SCC agent registry
+name: Validate SCC agent registry and runtime
 
 on:
   push:
@@ -7,6 +7,7 @@ on:
       - "schemas/**"
       - "scripts/validate-agent-registry.mjs"
       - "tests/**"
+      - "runtime/**"
       - ".github/workflows/validate-agent-registry.yml"
   pull_request:
     paths:
@@ -14,13 +15,14 @@ on:
       - "schemas/**"
       - "scripts/validate-agent-registry.mjs"
       - "tests/**"
+      - "runtime/**"
       - ".github/workflows/validate-agent-registry.yml"
 
 permissions:
   contents: read
 
 jobs:
-  validate:
+  validate-registry:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,5 +31,15 @@ jobs:
           node-version: "22"
       - name: Validate registry
         run: node scripts/validate-agent-registry.mjs
-      - name: Run tests
+      - name: Run registry tests
         run: node --test tests/*.test.mjs
+  runtime-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run runtime tests
+        working-directory: runtime
+        run: node --test test/*.test.mjs
