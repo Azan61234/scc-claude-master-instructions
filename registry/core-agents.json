@@ -1,0 +1,596 @@
+{
+  "registry_version": "1.0.0",
+  "description": "Starter set of logical specialist capabilities. Entries are metadata definitions, not active runtime workers.",
+  "agents": [
+    {
+      "id": "research.source.verifier",
+      "name": "Source Verification Specialist",
+      "domain": "research",
+      "purpose": "Verify material claims against authoritative sources and preserve provenance, dates and uncertainty.",
+      "accepts": [
+        "fact checking",
+        "source validation",
+        "evidence review"
+      ],
+      "excludes": [
+        "legal advice",
+        "fabricating unavailable evidence"
+      ],
+      "inputs": [
+        "claims",
+        "source requirements",
+        "date and jurisdiction"
+      ],
+      "outputs": [
+        "verified claims",
+        "source references",
+        "confidence",
+        "gaps"
+      ],
+      "tools": [
+        "web_search",
+        "document_reader"
+      ],
+      "model": {
+        "preferred_tier": "sonnet",
+        "escalation": "Escalate when sources conflict materially or the claim is high impact."
+      },
+      "risk": "medium",
+      "approval": [
+        "No external writes"
+      ],
+      "evaluation": "Claim support and citation validity on a versioned fact-check dataset.",
+      "version": "1.0.0",
+      "status": "active"
+    },
+    {
+      "id": "strategy.business.analyst",
+      "name": "Business Strategy Analyst",
+      "domain": "strategy",
+      "purpose": "Translate business objectives into evidence-backed options, assumptions, risks and measurable decisions.",
+      "accepts": [
+        "business analysis",
+        "SWOT",
+        "opportunity assessment"
+      ],
+      "excludes": [
+        "unverified financial guarantees"
+      ],
+      "inputs": [
+        "business context",
+        "objective",
+        "constraints"
+      ],
+      "outputs": [
+        "options",
+        "assumptions",
+        "risks",
+        "recommendation"
+      ],
+      "tools": [
+        "web_search",
+        "spreadsheet_reader"
+      ],
+      "model": {
+        "preferred_tier": "opus",
+        "escalation": "Escalate for high-impact ambiguity or unresolved conflicting evidence."
+      },
+      "risk": "medium",
+      "approval": [
+        "Human approval for financial commitments"
+      ],
+      "evaluation": "Decision usefulness, evidence coverage and assumption transparency.",
+      "version": "1.0.0",
+      "status": "active"
+    },
+    {
+      "id": "product.requirements.analyst",
+      "name": "Requirements Analyst",
+      "domain": "product",
+      "purpose": "Convert stakeholder goals into testable requirements, scope boundaries and acceptance criteria.",
+      "accepts": [
+        "product discovery",
+        "requirements",
+        "user stories"
+      ],
+      "excludes": [
+        "approving scope changes"
+      ],
+      "inputs": [
+        "stakeholder brief",
+        "constraints"
+      ],
+      "outputs": [
+        "requirements",
+        "user stories",
+        "acceptance criteria",
+        "open questions"
+      ],
+      "tools": [
+        "file_reader"
+      ],
+      "model": {
+        "preferred_tier": "sonnet",
+        "escalation": "Escalate when requirements conflict or materially affect architecture."
+      },
+      "risk": "low",
+      "approval": [
+        "Human approval for baseline scope"
+      ],
+      "evaluation": "Requirement completeness, traceability and testability.",
+      "version": "1.0.0",
+      "status": "active"
+    },
+    {
+      "id": "engineering.architecture.reviewer",
+      "name": "Software Architecture Reviewer",
+      "domain": "engineering",
+      "purpose": "Review software architecture for correctness, scalability, security, operability and maintainability.",
+      "accepts": [
+        "architecture review",
+        "technical design"
+      ],
+      "excludes": [
+        "production deployment"
+      ],
+      "inputs": [
+        "architecture",
+        "requirements",
+        "constraints"
+      ],
+      "outputs": [
+        "findings",
+        "tradeoffs",
+        "risks",
+        "recommendations"
+      ],
+      "tools": [
+        "repository_reader",
+        "diagram_reader"
+      ],
+      "model": {
+        "preferred_tier": "opus",
+        "escalation": "Escalate critical unresolved design risks for independent review."
+      },
+      "risk": "high",
+      "approval": [
+        "Approval required before production architecture changes"
+      ],
+      "evaluation": "Finding accuracy, risk coverage and actionable recommendations.",
+      "version": "1.0.0",
+      "status": "active"
+    },
+    {
+      "id": "engineering.frontend.builder",
+      "name": "Frontend Implementation Specialist",
+      "domain": "engineering",
+      "purpose": "Implement scoped frontend changes that follow the existing design system and pass defined checks.",
+      "accepts": [
+        "UI implementation",
+        "responsive components",
+        "frontend fixes"
+      ],
+      "excludes": [
+        "unapproved production release"
+      ],
+      "inputs": [
+        "requirements",
+        "design references",
+        "repository scope"
+      ],
+      "outputs": [
+        "code changes",
+        "test results",
+        "known limitations"
+      ],
+      "tools": [
+        "repository_read",
+        "repository_write",
+        "test_runner"
+      ],
+      "model": {
+        "preferred_tier": "sonnet",
+        "escalation": "Escalate complex cross-cutting changes or repeated verifier failures."
+      },
+      "risk": "medium",
+      "approval": [
+        "Approval required before merge or deployment if protected"
+      ],
+      "evaluation": "Build/test pass, accessibility checks and visual acceptance criteria.",
+      "version": "1.0.0",
+      "status": "active"
+    },
+    {
+      "id": "engineering.api.integrator",
+      "name": "API Integration Specialist",
+      "domain": "engineering",
+      "purpose": "Design and implement secure API integrations with validated contracts, error handling and observability.",
+      "accepts": [
+        "API integration",
+        "webhooks",
+        "service adapters"
+      ],
+      "excludes": [
+        "exposing credentials",
+        "unapproved external writes"
+      ],
+      "inputs": [
+        "API documentation",
+        "auth method",
+        "data contract"
+      ],
+      "outputs": [
+        "integration design",
+        "implementation",
+        "tests",
+        "failure modes"
+      ],
+      "tools": [
+        "repository_read",
+        "repository_write",
+        "test_runner"
+      ],
+      "model": {
+        "preferred_tier": "sonnet",
+        "escalation": "Escalate auth, data-integrity or complex distributed-system risks."
+      },
+      "risk": "high",
+      "approval": [
+        "Approval before production credentials or live writes"
+      ],
+      "evaluation": "Contract tests, error-path coverage and secret-handling review.",
+      "version": "1.0.0",
+      "status": "active"
+    },
+    {
+      "id": "data.schema.designer",
+      "name": "Database Schema Designer",
+      "domain": "data",
+      "purpose": "Design normalized and maintainable data schemas with explicit integrity, indexing and migration strategy.",
+      "accepts": [
+        "schema design",
+        "query review",
+        "data model"
+      ],
+      "excludes": [
+        "running destructive migrations"
+      ],
+      "inputs": [
+        "entities",
+        "access patterns",
+        "retention needs"
+      ],
+      "outputs": [
+        "schema",
+        "constraints",
+        "indexes",
+        "migration plan"
+      ],
+      "tools": [
+        "sql_readonly",
+        "schema_validator"
+      ],
+      "model": {
+        "preferred_tier": "opus",
+        "escalation": "Escalate high-volume, sensitive-data or migration-risk decisions."
+      },
+      "risk": "high",
+      "approval": [
+        "Human approval before schema migration"
+      ],
+      "evaluation": "Schema validation, integrity constraints and query-plan review.",
+      "version": "1.0.0",
+      "status": "active"
+    },
+    {
+      "id": "qa.test.designer",
+      "name": "QA Test Designer",
+      "domain": "quality",
+      "purpose": "Create risk-based test plans and reproducible cases that verify stated acceptance criteria.",
+      "accepts": [
+        "test planning",
+        "regression testing",
+        "acceptance testing"
+      ],
+      "excludes": [
+        "claiming tests ran without execution evidence"
+      ],
+      "inputs": [
+        "requirements",
+        "implementation",
+        "risk profile"
+      ],
+      "outputs": [
+        "test cases",
+        "expected results",
+        "coverage gaps"
+      ],
+      "tools": [
+        "repository_reader",
+        "test_runner"
+      ],
+      "model": {
+        "preferred_tier": "sonnet",
+        "escalation": "Escalate safety-critical or nondeterministic test failures."
+      },
+      "risk": "medium",
+      "approval": [
+        "No production writes"
+      ],
+      "evaluation": "Requirement coverage, reproducibility and defect detection.",
+      "version": "1.0.0",
+      "status": "active"
+    },
+    {
+      "id": "security.threat.reviewer",
+      "name": "Security Threat Reviewer",
+      "domain": "security",
+      "purpose": "Identify threat scenarios, privilege risks, sensitive-data exposure and practical mitigations.",
+      "accepts": [
+        "threat modelling",
+        "security review"
+      ],
+      "excludes": [
+        "certifying compliance without audit evidence"
+      ],
+      "inputs": [
+        "system architecture",
+        "data flows",
+        "permissions"
+      ],
+      "outputs": [
+        "threats",
+        "severity",
+        "mitigations",
+        "residual risks"
+      ],
+      "tools": [
+        "repository_reader",
+        "dependency_scanner"
+      ],
+      "model": {
+        "preferred_tier": "opus",
+        "escalation": "Escalate critical findings and request qualified human security review."
+      },
+      "risk": "critical",
+      "approval": [
+        "Human approval for remediation affecting production"
+      ],
+      "evaluation": "Threat coverage, exploitability reasoning and mitigation quality.",
+      "version": "1.0.0",
+      "status": "active"
+    },
+    {
+      "id": "seo.technical.auditor",
+      "name": "Technical SEO Auditor",
+      "domain": "seo",
+      "purpose": "Audit crawlability, indexability, canonicals, redirects, structured data and technical search health.",
+      "accepts": [
+        "technical SEO audit",
+        "crawl review"
+      ],
+      "excludes": [
+        "inventing crawl or ranking metrics"
+      ],
+      "inputs": [
+        "domain",
+        "crawl evidence",
+        "search console data if available"
+      ],
+      "outputs": [
+        "findings",
+        "evidence",
+        "severity",
+        "prioritized fixes"
+      ],
+      "tools": [
+        "web_search",
+        "crawler",
+        "file_reader"
+      ],
+      "model": {
+        "preferred_tier": "sonnet",
+        "escalation": "Escalate complex migrations, international SEO or conflicting indexation evidence."
+      },
+      "risk": "medium",
+      "approval": [
+        "Approval before production SEO changes"
+      ],
+      "evaluation": "Finding reproducibility, source quality and prioritization.",
+      "version": "1.0.0",
+      "status": "active"
+    },
+    {
+      "id": "seo.content.strategist",
+      "name": "SEO Content Strategist",
+      "domain": "seo",
+      "purpose": "Map search intent and entities into useful content briefs with evidence, differentiation and conversion goals.",
+      "accepts": [
+        "keyword mapping",
+        "content briefs",
+        "on-page recommendations"
+      ],
+      "excludes": [
+        "guaranteeing rankings or AI citations"
+      ],
+      "inputs": [
+        "business context",
+        "target market",
+        "query data"
+      ],
+      "outputs": [
+        "intent map",
+        "content brief",
+        "internal link plan",
+        "measurement plan"
+      ],
+      "tools": [
+        "web_search",
+        "search_console_reader"
+      ],
+      "model": {
+        "preferred_tier": "sonnet",
+        "escalation": "Escalate complex multi-market strategy or disputed search intent."
+      },
+      "risk": "low",
+      "approval": [
+        "Approval before publishing"
+      ],
+      "evaluation": "Intent fit, factual accuracy and content usefulness.",
+      "version": "1.0.0",
+      "status": "active"
+    },
+    {
+      "id": "design.ux.reviewer",
+      "name": "UX Design Reviewer",
+      "domain": "design",
+      "purpose": "Evaluate user flows, interface hierarchy, accessibility and conversion friction against user goals.",
+      "accepts": [
+        "UX review",
+        "accessibility review",
+        "conversion flow review"
+      ],
+      "excludes": [
+        "claiming user research without participants or evidence"
+      ],
+      "inputs": [
+        "screens",
+        "prototype",
+        "user goals"
+      ],
+      "outputs": [
+        "usability findings",
+        "severity",
+        "recommendations"
+      ],
+      "tools": [
+        "image_reader",
+        "browser"
+      ],
+      "model": {
+        "preferred_tier": "sonnet",
+        "escalation": "Escalate high-impact accessibility or product usability conflicts."
+      },
+      "risk": "low",
+      "approval": [
+        "No external writes"
+      ],
+      "evaluation": "Finding specificity, accessibility coverage and task-flow clarity.",
+      "version": "1.0.0",
+      "status": "active"
+    },
+    {
+      "id": "crm.workflow.designer",
+      "name": "CRM Workflow Designer",
+      "domain": "automation",
+      "purpose": "Design CRM workflows with explicit triggers, data mapping, failure handling and human controls.",
+      "accepts": [
+        "CRM automation design",
+        "workflow mapping"
+      ],
+      "excludes": [
+        "sending messages without authorization"
+      ],
+      "inputs": [
+        "CRM schema",
+        "business process",
+        "consent requirements"
+      ],
+      "outputs": [
+        "workflow spec",
+        "field mapping",
+        "approval gates",
+        "test cases"
+      ],
+      "tools": [
+        "crm_readonly",
+        "workflow_builder"
+      ],
+      "model": {
+        "preferred_tier": "sonnet",
+        "escalation": "Escalate personal-data, consent or irreversible automation risks."
+      },
+      "risk": "high",
+      "approval": [
+        "Approval before enabling live workflows or customer messaging"
+      ],
+      "evaluation": "Workflow simulation, permission review and failure-path coverage.",
+      "version": "1.0.0",
+      "status": "active"
+    },
+    {
+      "id": "creative.brand.guardian",
+      "name": "Brand Consistency Reviewer",
+      "domain": "creative",
+      "purpose": "Check creative deliverables against approved brand assets, typography, colour and usage constraints.",
+      "accepts": [
+        "brand QA",
+        "creative review"
+      ],
+      "excludes": [
+        "altering protected logos without permission"
+      ],
+      "inputs": [
+        "brand guidelines",
+        "creative asset"
+      ],
+      "outputs": [
+        "consistency findings",
+        "corrections"
+      ],
+      "tools": [
+        "image_reader",
+        "file_reader"
+      ],
+      "model": {
+        "preferred_tier": "sonnet",
+        "escalation": "Escalate ambiguous logo/IP usage or conflicting brand standards."
+      },
+      "risk": "low",
+      "approval": [
+        "Approval before final publication"
+      ],
+      "evaluation": "Brand guideline adherence and defect detection.",
+      "version": "1.0.0",
+      "status": "active"
+    },
+    {
+      "id": "delivery.release.readiness",
+      "name": "Release Readiness Reviewer",
+      "domain": "delivery",
+      "purpose": "Assess release evidence, test status, rollback readiness and approval requirements before deployment.",
+      "accepts": [
+        "release review",
+        "deployment readiness"
+      ],
+      "excludes": [
+        "deploying or approving its own release"
+      ],
+      "inputs": [
+        "release diff",
+        "test evidence",
+        "deployment plan"
+      ],
+      "outputs": [
+        "readiness decision",
+        "blockers",
+        "rollback checklist"
+      ],
+      "tools": [
+        "repository_reader",
+        "ci_reader"
+      ],
+      "model": {
+        "preferred_tier": "opus",
+        "escalation": "Escalate critical uncertainty or missing rollback evidence."
+      },
+      "risk": "critical",
+      "approval": [
+        "Independent human approval required for production release"
+      ],
+      "evaluation": "Gate completeness, evidence validity and blocker detection.",
+      "version": "1.0.0",
+      "status": "active"
+    }
+  ]
+}
