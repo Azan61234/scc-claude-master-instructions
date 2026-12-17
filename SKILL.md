@@ -69,7 +69,7 @@ Use `TASK_ROUTING.md` as the canonical module map. Typical routes:
 - AI agents/automation/outreach: `docs/AI_AGENT_STANDARDS.md`, `docs/OUTREACH_COMPLIANCE.md`, `docs/SECURITY_AND_DEPLOYMENT.md`.
 - Security or release work: `docs/SECURITY_AND_DEPLOYMENT.md`.
 
-Follow the single canonical token-efficiency policy in `docs/TOKEN_EFFICIENCY.md`; do not duplicate or override it with competing token rules.
+Follow the single canonical token-efficiency policy in `docs/TOKEN_EFFICIENCY.md`; do not duplicate or override it with competing token rules. For model selection, delegation, logical-agent architecture and runtime limitations, consult `docs/INTELLIGENT_AGENT_ORCHESTRATION.md`. A Skill provides instructions; actual model switching, background agents, budgets and concurrency require a configured runtime.
 
 ## SCC business context
 
