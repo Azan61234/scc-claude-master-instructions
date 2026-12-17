@@ -1,11 +1,6 @@
 # SCC Runtime Foundation
 
-This optional Node.js package is the first executable foundation for the hybrid SCC architecture.
-
-## Requirements
-
-- Node.js 22 or later.
-- No third-party runtime dependencies in this foundation package.
+This optional Node.js 22+ package provides the executable control layer for SCC's hybrid Claude-native/runtime architecture.
 
 ## Commands
 
@@ -15,16 +10,31 @@ npm test
 npm run validate:registry
 ```
 
-## Implemented primitives
+## Phase 2 execution adapters
 
-- Deterministic model-tier routing against the dated catalogue and environment overrides.
-- Logical specialist discovery from the machine-readable registry.
-- Per-task budget reservation and usage settlement.
-- Payload-bound approval request verification.
-- A task planning function that composes these controls without invoking a model or external tool.
+- Anthropic Messages API adapter with normalized responses, request IDs, cancellation and explicit timeout handling.
+- SDK retries disabled at the adapter boundary so the SCC coordinator owns the bounded retry policy.
+- Typed tool registry with JSON-schema input checks and explicit per-task allowlists.
+- Write tools require approval bound to the exact tool name and input payload.
+- Task coordinator enforces the existing token budget ledger, supports cancellation/timeouts, returns model tool calls as pending rather than silently executing them, and emits payload-free telemetry.
+- Mock-provider tests run without API credentials or paid model calls.
 
-## Deliberate limitations
+## Enable real Anthropic calls
 
-This package does **not** yet call Anthropic, spawn Claude subagents, execute external tools, persist memory, or provide a production approval identity service. Those require provider adapters, authenticated infrastructure, storage, secrets management and operational deployment. The current code is a testable policy/control foundation with safe defaults.
+Install the official SDK in the runtime environment:
 
-Never treat a planned task as executed. The caller must supply a real provider adapter and separately enforce tool permissions before any external operation.
+```bash
+npm install @anthropic-ai/sdk
+```
+
+Set `ANTHROPIC_API_KEY` through a secret manager or protected environment variable, then initialize `createAnthropicProviderFromEnv()`. Never commit keys or expose them to browser code.
+
+The adapter accepts an explicit model ID. It does not validate model entitlement or availability; verify the configured ID against Anthropic's current model documentation and the target account before live calls.
+
+## Safety boundary
+
+A model tool-use block is returned as `tool_calls_pending`. It is not automatically executed. The caller must dispatch each call through the allowlisted tool registry. Write tools require an independently recorded, unexpired approval bound to the exact payload. No tool implementations or production credentials are bundled by default.
+
+## Remaining work
+
+This is a single-task execution foundation, not yet a persistent multi-agent runtime. Durable task state, production approval identity, tenant-scoped memory, queues, concurrency controls, provider/model evaluation and deployment operations remain separate milestones.
