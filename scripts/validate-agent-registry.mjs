@@ -51,7 +51,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(im
       console.error(errors.map(error => `- ${error}`).join("\n"));
       process.exitCode = 1;
     } else {
-      console.log(`Validated ${data.agents.length} SCC logical agent definitions against the registry contract.`);
+      console.log(`Passed built-in registry contract checks for ${data.agents.length} SCC logical agent definitions.`);
     }
   } catch (error) {
     console.error(error.message);
