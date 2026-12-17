@@ -55,7 +55,7 @@ export function createTaskWorker({ queue, taskStore, workerId, executeTask } = {
           planId: message.planId, taskId: message.taskId,
           idempotencyKey: message.idempotencyKey,
           specialistId: claim.specialist_id,
-          fencingToken: Number(claim.fencing_token),
+          fencingToken: String(claim.fencing_token),
           signal
         }));
         if (signal?.aborted) terminalStatus = "cancelled";
