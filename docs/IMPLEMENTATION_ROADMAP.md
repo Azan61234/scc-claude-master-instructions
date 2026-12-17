@@ -21,7 +21,7 @@
 
 **Exit criteria:** Contract tests pass; model IDs and routing are reviewed before live use.
 
-## Phase 2 — Provider and tool execution adapters (in progress)
+## Phase 2 — Provider and tool execution adapters (merged)
 
 - [x] Anthropic Messages API adapter with normalized responses and request IDs.
 - [x] Typed tool registry, input validation and task-scoped allowlists.
@@ -34,14 +34,17 @@
 
 **Exit criteria:** Single-user pilot; no unapproved external writes; provider calls, routing, budgets and failures are observable and tested.
 
-## Phase 3 — Project memory and evaluation
+## Phase 3 — Project memory and evaluation (foundation implemented)
 
-- Tenant-scoped project memory and evidence provenance.
-- Freshness, retrieval filtering and conflict handling.
-- Versioned evaluation datasets and regression gates.
-- Cost-per-success and human-correction reporting.
+- [x] Storage-adapter memory service with tenant/project scoping, provenance, expiry and bounded retrieval.
+- [x] Append-only revisions with conflict flags and supersession links.
+- [x] Deterministic evaluation runner with versioned suites, assertions and bounded execution.
+- [x] PostgreSQL reference migration and production-adapter security requirements.
+- [ ] Implement and integration-test the production PostgreSQL adapter with authenticated tenant context and row-level security.
+- [ ] Add retention/deletion, encryption, backup/restore and audit workflows.
+- [ ] Add human-reviewed golden datasets, model-specific graders and cost-per-success reporting.
 
-**Exit criteria:** Reproducible evaluations and verified project isolation.
+**Exit criteria:** Reproducible evaluations and verified project isolation against a real isolated PostgreSQL environment.
 
 ## Phase 4 — Selective multi-agent execution
 
