@@ -46,6 +46,14 @@ export function createRedisStreamQueue({ client, stream = "scc:tasks", group = "
         COUNT: count, BLOCK: blockMs
       });
     },
+    async claimPending({ consumer, minIdleMs = 30_000, start = "0-0", count = 10 } = {}) {
+      if (typeof consumer !== "string" || !consumer.trim()) throw new TypeError("consumer is required");
+      if (!Number.isInteger(minIdleMs) || minIdleMs < 1000 || minIdleMs > 300_000) throw new RangeError("minIdleMs must be 1000-300000");
+      if (!Number.isInteger(count) || count < 1 || count > 100) throw new RangeError("count must be 1-100");
+      if (typeof client.xAutoClaim !== "function") throw new TypeError("Redis client xAutoClaim is required for pending recovery");
+      await ensureGroup();
+      return client.xAutoClaim(stream, group, consumer, minIdleMs, start, { COUNT: count });
+    },
     async ack(messageId) {
       if (typeof messageId !== "string" || !messageId.trim()) throw new TypeError("messageId is required");
       return client.xAck(stream, group, messageId);
