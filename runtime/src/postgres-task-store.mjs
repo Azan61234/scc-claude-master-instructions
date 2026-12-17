@@ -100,7 +100,7 @@ export function createPostgresTaskStore({ pool } = {}) {
                   started_at = NOW(), finished_at = NULL, updated_at = NOW()
             WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4
               AND (status = 'queued' OR
-                   (status = 'running' AND worker_lease_until < NOW()))
+                   (status = 'running' AND (worker_lease_until IS NULL OR worker_lease_until < NOW())))
             RETURNING plan_id, task_id, tenant_id, project_id, specialist_id,
                       status, attempt, worker_lease_owner, worker_lease_until, fencing_token`,
           [scope.tenantId, scope.projectId, planId, taskId, workerId, leaseMs]
