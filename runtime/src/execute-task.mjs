@@ -11,11 +11,15 @@ function delay(ms, signal) {
   if (ms <= 0) return Promise.resolve();
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason ?? new Error("Aborted"));
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener("abort", () => {
+    const onAbort = () => {
       clearTimeout(timer);
       reject(signal.reason ?? new Error("Aborted"));
-    }, { once: true });
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -58,16 +62,19 @@ export async function executeTask({
       return result;
     } catch (error) {
       budgetLedger.settle(reservation.reservationId, { inputTokens: 0, outputTokens: 0 });
-      const cancelled = signal?.aborted || requestSignal.aborted;
-      if (!cancelled && retryable(error) && attempt < maxRetries) {
+      const callerCancelled = Boolean(signal?.aborted);
+      const timedOut = Boolean(timeoutSignal.aborted && !callerCancelled);
+      const stopped = callerCancelled || timedOut;
+      if (!stopped && retryable(error) && attempt < maxRetries) {
         telemetry({ type: "task.retry", taskId, attempt: attempt + 1, status: error.status ?? null, code: error.code ?? null });
         try { await delay(retryBaseDelayMs * (2 ** attempt), signal); } catch { return { status: "cancelled", taskId, attempts: attempt + 1, reason: "caller_cancelled" }; }
         continue;
       }
-      const result = { status: cancelled ? "cancelled" : "failed", taskId, attempts: attempt + 1,
+      const status = callerCancelled ? "cancelled" : timedOut ? "timed_out" : "failed";
+      const result = { status, taskId, attempts: attempt + 1,
         error: { name: error?.name ?? "Error", message: error?.message ?? "Provider request failed", status: error?.status ?? null },
         durationMs: Date.now() - startedAt };
-      telemetry({ type: "task.failed", taskId, attempts: attempt + 1, status: result.status, errorName: result.error.name, httpStatus: result.error.status });
+      telemetry({ type: status === "timed_out" ? "task.timed_out" : "task.failed", taskId, attempts: attempt + 1, status: result.status, errorName: result.error.name, httpStatus: result.error.status });
       return result;
     }
   }
