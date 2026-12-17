@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — Intelligent orchestration architecture
+- Added model-aware routing guidance for Haiku, Sonnet, Opus and Fable, with official model IDs treated as versioned configuration.
+- Added a 1,000+ logical specialist-agent registry design without implying 1,000 concurrently running agents.
+- Added bounded delegation contracts, hierarchical supervision, memory layers, evaluation metrics and runtime-enforced budget/security controls.
+- Clarified that Skill instructions do not themselves switch models, spawn agents or enforce runtime limits.
+
 ## 2.0.0 — 2026-12-11
 - Centralised token-efficiency rules in `docs/TOKEN_EFFICIENCY.md`; removed duplicated long policy sections.
 - Added task-to-file routing and an explicit fallback when repository access is unavailable.
