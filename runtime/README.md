@@ -38,3 +38,14 @@ A model tool-use block is returned as `tool_calls_pending`. It is not automatica
 ## Remaining work
 
 This is a single-task execution foundation, not yet a persistent multi-agent runtime. Durable task state, production approval identity, tenant-scoped memory, queues, concurrency controls, provider/model evaluation and deployment operations remain separate milestones.
+
+
+## Phase 3 memory and evaluation foundations
+
+- Storage-adapter memory service with tenant/project scope, provenance, bounded expiry, conflict visibility and append-only revisions.
+- Test-only in-memory adapter; it is not durable and must not be used for production.
+- PostgreSQL reference schema at `migrations/001_project_memory.sql`; migrations are not run automatically.
+- Deterministic evaluation runner with bounded suites and status/field/text assertions.
+- Tests run without API credentials, network, database or paid model calls.
+
+See [Phase 3 design and production gaps](../docs/PHASE_3_MEMORY_AND_EVALUATION.md). A production PostgreSQL adapter, authenticated tenant context, row-level security, retention, encryption and integration tests are still required.

@@ -30,6 +30,7 @@ SCC combines Claude-native Skills and specialist instructions with an optional S
 - [Agent Definition Schema](schemas/agent-definition.schema.json)
 - [Memory & Context Architecture](docs/MEMORY_AND_CONTEXT_ARCHITECTURE.md)
 - [Evaluation & Benchmarking](docs/EVALUATION_AND_BENCHMARKING.md)
+- [Phase 3 Memory & Evaluation Implementation](docs/PHASE_3_MEMORY_AND_EVALUATION.md)
 - [Hybrid Runtime Architecture](docs/HYBRID_RUNTIME_ARCHITECTURE.md)
 - [Security Threat Model](docs/SECURITY_THREAT_MODEL.md)
 - [Implementation Roadmap](docs/IMPLEMENTATION_ROADMAP.md)
@@ -39,7 +40,7 @@ The current registry is a starter set of logical specialists, not 1,000 running 
 
 ## Optional runtime foundation
 
-The `runtime/` package includes deterministic specialist discovery, model-tier routing, token budgets, payload-bound approvals, an Anthropic Messages API adapter, allowlisted tool contracts and a bounded single-task execution coordinator. Model tool calls remain pending until explicitly dispatched through policy checks. Persistent memory, production tool integrations and multi-agent sessions are not implemented yet.
+The `runtime/` package includes deterministic specialist discovery, model-tier routing, token budgets, payload-bound approvals, an Anthropic Messages API adapter, allowlisted tool contracts and a bounded single-task execution coordinator. Model tool calls remain pending until explicitly dispatched through policy checks. The Phase 3 memory service and deterministic evaluation foundation are implemented; durable PostgreSQL integration, production tool integrations and multi-agent sessions remain future work.
 
 Requirements: Node.js 22+.
 
