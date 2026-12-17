@@ -12,7 +12,7 @@
 - Delegate only for clear parallelism or specialist value. Give each agent a narrow task, bounded output, timeout, retry limit and stop condition.
 - Stop when acceptance criteria are met. Keep outputs as concise as the task permits.
 
-## Runtime limits
+## Model routing and delegation\n- Use `docs/INTELLIGENT_AGENT_ORCHESTRATION.md` as the canonical model-routing and delegation architecture.\n- Prefer deterministic operations; then the least expensive model that meets the evaluated quality threshold.\n- Escalate only on explicit complexity, risk or verifier-failure triggers.\n- Use subagents only for independent parallel work, context isolation or distinct specialist tools; otherwise keep work in one agent loop.\n- Runtime-enforced budgets, concurrency, retries and telemetry must be implemented outside the prompt.\n\n## Runtime limits
 **Claude chat:** Do not claim access to token, cache, API-cost or account-budget telemetry unless the interface explicitly provides it. Do not claim to set budgets, trigger alerts or enforce thresholds from ordinary chat. State when usage data is unavailable.
 
 **Claude Code / API / instrumented applications:** Where provider telemetry and application controls exist, record model, task, input/output tokens, cache usage, tool calls and measured/estimated cost. Configure per-task and monthly budgets, alerts, rate limits and stop controls outside the model. Clearly distinguish measured values from estimates.
