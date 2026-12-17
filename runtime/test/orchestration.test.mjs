@@ -79,3 +79,13 @@ test("supervisor blocks dependants after an upstream failure", async () => {
   assert.equal(result.tasks.a.status, "failed");
   assert.equal(result.tasks.b.status, "blocked");
 });
+
+test("session timeout settles even when specialist ignores its abort signal", async () => {
+  const manager = createSpecialistSessionManager({
+    defaultTimeoutMs: 20,
+    runSpecialist: async () => new Promise(() => {})
+  });
+  const result = await manager.run({ specialistId: "stalled", input: {}, timeoutMs: 10 });
+  assert.equal(result.status, "timed_out");
+  assert.equal(manager.size, 0);
+});
