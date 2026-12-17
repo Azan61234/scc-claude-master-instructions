@@ -15,7 +15,7 @@ Load `MASTER_INSTRUCTIONS.md` once, then only the modules listed for the task. L
 | Cold email / SMS / WhatsApp / outreach | `docs/AI_AGENT_STANDARDS.md`, `docs/OUTREACH_COMPLIANCE.md`, `docs/SECURITY_AND_DEPLOYMENT.md` |
 | ERP / CRM / automation / AI agents | `docs/AI_AGENT_STANDARDS.md`, `docs/ENGINEERING_STANDARDS.md`, `docs/SECURITY_AND_DEPLOYMENT.md` |
 | Research / market sizing / pricing | `docs/RESEARCH_AND_DECISIONS.md`; use current primary evidence |
-| Audit / quality review | Relevant specialist module plus `docs/OPERATING_WORKFLOW.md` |
+| Model routing / multi-agent architecture / agent registry | `docs/INTELLIGENT_AGENT_ORCHESTRATION.md`, `docs/TOKEN_EFFICIENCY.md`, plus relevant security and specialist modules |\n| Audit / quality review | Relevant specialist module plus `docs/OPERATING_WORKFLOW.md` |
 
 ## Retrieval fallback
 If GitHub or repository access is unavailable in the current chat, do not pretend to have read a linked file. Ask the user to connect GitHub or provide the specific file/module. Proceed only with clearly labelled assumptions and the instructions actually available.
