@@ -1,0 +1,33 @@
+name: Validate SCC agent registry
+
+on:
+  push:
+    paths:
+      - "registry/**"
+      - "schemas/**"
+      - "scripts/validate-agent-registry.mjs"
+      - "tests/**"
+      - ".github/workflows/validate-agent-registry.yml"
+  pull_request:
+    paths:
+      - "registry/**"
+      - "schemas/**"
+      - "scripts/validate-agent-registry.mjs"
+      - "tests/**"
+      - ".github/workflows/validate-agent-registry.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate registry
+        run: node scripts/validate-agent-registry.mjs
+      - name: Run tests
+        run: node --test tests/*.test.mjs
