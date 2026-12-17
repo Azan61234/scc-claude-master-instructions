@@ -1,33 +1,33 @@
 {
   "catalog_version": "1.0.0",
   "verified_on": "2026-12-17",
-  "verification_source": "https://docs.anthropic.com/en/docs/about-claude/model-deprecations",
-  "note": "Example IDs observed in official Anthropic documentation on the verification date. Recheck model availability and account access before deployment. Runtime overrides take precedence.",
+  "verification_source": "https://platform.claude.com/docs/en/models/overview",
+  "note": "Current Claude API IDs verified against Anthropic's official model overview on 2026-12-17. Confirm model availability and account access before deployment. Runtime environment overrides take precedence.",
   "provider": "anthropic",
   "models": {
     "fable": {
-      "api_id": "claude-fable-5",
-      "display_name": "Claude Fable 5",
+      "api_id": "claude-fable-5-2",
+      "display_name": "Claude Fable 5.2",
       "tier": "fable",
-      "intended_use": "Exceptional reasoning and difficult long-horizon tasks"
+      "intended_use": "Demanding reasoning and long-horizon agentic work; use when Opus evaluations do not meet the quality bar."
     },
     "opus": {
-      "api_id": "claude-opus-5",
-      "display_name": "Claude Opus 5",
+      "api_id": "claude-opus-5-5",
+      "display_name": "Claude Opus 5.5",
       "tier": "opus",
-      "intended_use": "Complex reasoning, architecture and difficult implementation"
+      "intended_use": "Complex reasoning, agentic coding and difficult knowledge work."
     },
     "sonnet": {
-      "api_id": "claude-sonnet-5",
-      "display_name": "Claude Sonnet 5",
+      "api_id": "claude-sonnet-5-5",
+      "display_name": "Claude Sonnet 5.5",
       "tier": "sonnet",
-      "intended_use": "Balanced specialist execution"
+      "intended_use": "Balanced specialist execution with strong speed and intelligence."
     },
     "haiku": {
-      "api_id": "claude-haiku-4-5-20251001",
-      "display_name": "Claude Haiku 4.5",
+      "api_id": "claude-haiku-5-5",
+      "display_name": "Claude Haiku 5.5",
       "tier": "haiku",
-      "intended_use": "Fast, bounded, high-throughput tasks"
+      "intended_use": "High-volume, latency-sensitive tasks such as classification, extraction and routing."
     }
   },
   "override_environment_variables": {
