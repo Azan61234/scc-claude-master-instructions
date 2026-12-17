@@ -26,12 +26,19 @@ export function createSpecialistSessionManager({
     const session = { sessionId, specialistId, startedAt, controller };
     active.set(sessionId, session);
 
+    let onSessionAbort;
     try {
-      if (controller.signal.aborted) return { status: "cancelled", sessionId, specialistId };
-      const output = await runSpecialist({ specialistId, input, signal: controller.signal, sessionId });
       if (controller.signal.aborted) {
         return { status: signal?.aborted ? "cancelled" : "timed_out", sessionId, specialistId };
       }
+      const aborted = new Promise((_, reject) => {
+        onSessionAbort = () => reject(controller.signal.reason ?? new Error("Session aborted"));
+        controller.signal.addEventListener("abort", onSessionAbort, { once: true });
+      });
+      const execution = Promise.resolve().then(() =>
+        runSpecialist({ specialistId, input, signal: controller.signal, sessionId })
+      );
+      const output = await Promise.race([execution, aborted]);
       return { status: "succeeded", sessionId, specialistId, output, durationMs: Math.max(0, clock() - startedAt) };
     } catch (error) {
       const status = signal?.aborted ? "cancelled" :
@@ -41,6 +48,7 @@ export function createSpecialistSessionManager({
         durationMs: Math.max(0, clock() - startedAt) };
     } finally {
       clearTimeout(timer);
+      if (onSessionAbort) controller.signal.removeEventListener("abort", onSessionAbort);
       signal?.removeEventListener("abort", onAbort);
       active.delete(sessionId);
     }
