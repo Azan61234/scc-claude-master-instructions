@@ -82,6 +82,53 @@ export function createPostgresTaskStore({ pool } = {}) {
         return map(result.rows[0]);
       });
     },
+    async claim({ tenantId, projectId, planId, taskId, workerId, leaseMs = 60_000 }) {
+      if (typeof workerId !== "string" || workerId.length < 16 || workerId.length > 256) {
+        throw new TypeError("workerId must be 16-256 characters");
+      }
+      if (!Number.isInteger(leaseMs) || leaseMs < 1000 || leaseMs > 300_000) {
+        throw new RangeError("leaseMs must be 1000-300000");
+      }
+      return scoped(pool, { tenantId, projectId }, async (client, scope) => {
+        const result = await client.query(
+          `UPDATE scc_task_runs
+              SET status = 'running',
+                  attempt = attempt + 1,
+                  worker_lease_owner = $5,
+                  worker_lease_until = NOW() + ($6 * INTERVAL '1 millisecond'),
+                  fencing_token = fencing_token + 1,
+                  started_at = NOW(), finished_at = NULL, updated_at = NOW()
+            WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4
+              AND (status = 'queued' OR
+                   (status = 'running' AND worker_lease_until < NOW()))
+            RETURNING plan_id, task_id, tenant_id, project_id, specialist_id,
+                      status, attempt, worker_lease_owner, worker_lease_until, fencing_token`,
+          [scope.tenantId, scope.projectId, planId, taskId, workerId, leaseMs]
+        );
+        return result.rows[0] ?? null;
+      });
+    },
+    async finish({ tenantId, projectId, planId, taskId, workerId, fencingToken, status, errorCode = null }) {
+      if (!["succeeded", "failed", "cancelled"].includes(status)) {
+        throw new TypeError("finish status must be terminal");
+      }
+      if (!Number.isSafeInteger(fencingToken) || fencingToken < 1) {
+        throw new TypeError("A valid fencingToken is required");
+      }
+      return scoped(pool, { tenantId, projectId }, async (client, scope) => {
+        const result = await client.query(
+          `UPDATE scc_task_runs
+              SET status = $7, error_code = $8, finished_at = NOW(), updated_at = NOW(),
+                  worker_lease_owner = NULL, worker_lease_until = NULL
+            WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4
+              AND worker_lease_owner = $5 AND fencing_token = $6
+              AND status = 'running' AND worker_lease_until > NOW()
+            RETURNING plan_id, task_id, status, attempt, fencing_token`,
+          [scope.tenantId, scope.projectId, planId, taskId, workerId, fencingToken, status, errorCode]
+        );
+        return result.rows[0] ?? null;
+      });
+    },
     async get({ tenantId, projectId, planId, taskId }) {
       return scoped(pool, { tenantId, projectId }, async (client, scope) => {
         const result = await client.query(
