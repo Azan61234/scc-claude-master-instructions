@@ -40,7 +40,8 @@ test("PostgreSQL side-effect ledger enforces tenant RLS, active fencing and idem
     END $$`);
     await admin.query("ALTER ROLE scc_runtime_test PASSWORD 'scc_runtime_test' NOSUPERUSER NOBYPASSRLS");
     await admin.query("GRANT USAGE ON SCHEMA public TO scc_runtime_test");
-    await admin.query("GRANT SELECT ON scc_task_runs TO scc_runtime_test");
+    await admin.query("GRANT SELECT, UPDATE ON scc_task_runs TO scc_runtime_test");
+    await admin.query("GRANT SELECT, INSERT ON scc_task_outbox TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_side_effect_operations TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT ON scc_side_effect_reconciliation_events TO scc_runtime_test");
 
@@ -143,6 +144,19 @@ test("PostgreSQL side-effect ledger enforces tenant RLS, active fencing and idem
     assert.equal(events[0].evidenceReference, evidenceReference);
     assert.equal((await reconciliation.listPending({ tenantId, projectId, limit: 10 }))
       .some(item => item.idempotencyKey === recoveryKey), false);
+    const queuedTask = await admin.query(
+      `SELECT status FROM scc_task_runs
+        WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4`,
+      [tenantId, projectId, planId, taskId]
+    );
+    assert.equal(queuedTask.rows[0].status, "queued",
+      "confirmed non-execution must requeue the task in the same transaction");
+    const dispatch = await admin.query(
+      `SELECT plan_id, task_id FROM scc_task_outbox
+        WHERE tenant_id = $1 AND project_id = $2 AND idempotency_key = $3`,
+      [tenantId, projectId, "side-effect-reconcile:" + resolutionId]
+    );
+    assert.equal(dispatch.rows.length, 1, "reconciliation must create a durable outbox dispatch");
 
     const nextWorker = "worker-retry-" + randomUUID();
     await admin.query(
