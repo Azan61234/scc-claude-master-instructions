@@ -62,3 +62,103 @@ test("worker validates task references and does not accept arbitrary message pay
   await assert.rejects(() => h.worker.handle({ messageId: "1-0", message: { ...message, taskId: "" } }), /taskId/);
   assert.equal(h.calls.length, 0);
 });
+
+
+test("worker automatically renews its lease while execution is active", async () => {
+  let renewals = 0;
+  const calls = [];
+  const taskStore = {
+    claim: async () => claim,
+    renew: async () => { renewals += 1; return { worker_lease_until: new Date() }; },
+    finish: async args => { calls.push(["finish", args]); return { status: "succeeded" }; },
+    get: async () => null
+  };
+  const worker = createTaskWorker({
+    queue: { ack: async id => calls.push(["ack", id]) },
+    taskStore, workerId: "worker-token-123456", leaseMs: 1000, heartbeatIntervalMs: 100,
+    executeTask: async ({ signal }) => {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, 280);
+        signal.addEventListener("abort", () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+      });
+      return "completed";
+    }
+  });
+  const result = await worker.handle({ messageId: "1-0", message });
+  assert.equal(result.status, "succeeded");
+  assert.ok(renewals >= 2, `expected at least 2 renewals, got ${renewals}`);
+  assert.deepEqual(calls.map(call => call[0]), ["finish", "ack"]);
+});
+
+test("worker cancels execution and refuses completion when heartbeat loses the lease", async () => {
+  let finishCalls = 0;
+  let ackCalls = 0;
+  const taskStore = {
+    claim: async () => claim,
+    renew: async () => null,
+    finish: async () => { finishCalls += 1; return { status: "succeeded" }; },
+    get: async () => null
+  };
+  const worker = createTaskWorker({
+    queue: { ack: async () => { ackCalls += 1; } },
+    taskStore, workerId: "worker-token-123456", leaseMs: 1000, heartbeatIntervalMs: 100,
+    executeTask: async ({ signal }) => new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    })
+  });
+  const abortGuard = setTimeout(() => {}, 1000);
+  const result = await worker.handle({ messageId: "1-0", message });
+  clearTimeout(abortGuard);
+  assert.equal(result.status, "lease_lost");
+  assert.equal(finishCalls, 0);
+  assert.equal(ackCalls, 0);
+});
+
+test("worker rejects unsafe heartbeat intervals", () => {
+  assert.throws(() => createTaskWorker({
+    queue: { ack: async () => {} },
+    taskStore: { claim: async () => null, finish: async () => null, get: async () => null, renew: async () => null },
+    workerId: "worker-token-123456", executeTask: async () => {}, leaseMs: 1000, heartbeatIntervalMs: 500
+  }), /heartbeatIntervalMs/);
+});
+
+
+test("worker schedules retryable failures through the durable task store before ack", async () => {
+  const calls = [];
+  const taskStore = {
+    claim: async () => ({ ...claim, attempt: 2 }),
+    renew: async () => ({ worker_lease_until: new Date() }),
+    get: async () => null,
+    finish: async () => { throw new Error("finish must not be used for retryable failure"); },
+    retry: async args => { calls.push(["retry", args]); return { status: "queued", nextAttemptAt: new Date() }; }
+  };
+  const worker = createTaskWorker({
+    queue: { ack: async id => calls.push(["ack", id]) },
+    taskStore, workerId: "worker-token-123456",
+    retryRandom: () => 0.5,
+    executeTask: async () => { throw Object.assign(new Error("temporary"), { code: "ETIMEDOUT" }); }
+  });
+  const result = await worker.handle({ messageId: "2-0", message });
+  assert.equal(result.status, "queued");
+  assert.equal(result.retryScheduled, true);
+  assert.deepEqual(calls.map(call => call[0]), ["retry", "ack"]);
+  assert.equal(calls[0][1].failureCategory, "TRANSIENT");
+  assert.equal(calls[0][1].delayMs, 2000);
+});
+
+test("worker sends permanent failures to durable dead-letter state", async () => {
+  const calls = [];
+  const taskStore = {
+    claim: async () => claim, renew: async () => ({ worker_lease_until: new Date() }),
+    get: async () => null, finish: async () => null,
+    deadLetter: async args => { calls.push(["deadLetter", args]); return { status: "dead_lettered" }; }
+  };
+  const worker = createTaskWorker({
+    queue: { ack: async id => calls.push(["ack", id]) },
+    taskStore, workerId: "worker-token-123456",
+    executeTask: async () => { throw Object.assign(new Error("invalid"), { code: "INVALID_INPUT" }); }
+  });
+  const result = await worker.handle({ messageId: "3-0", message });
+  assert.equal(result.status, "dead_lettered");
+  assert.deepEqual(calls.map(call => call[0]), ["deadLetter", "ack"]);
+});

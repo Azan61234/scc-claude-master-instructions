@@ -69,11 +69,17 @@
 - [x] Redis Streams transport with consumer groups, acknowledgements and pending-message recovery.
 - [x] PostgreSQL worker claims with expiring leases and fencing tokens.
 - [x] Worker coordinator persists terminal state before acknowledging queue messages.
-- [ ] Production relay scheduler and automated heartbeat renewal.\n- [x] Adapter-neutral bounded worker process loop with pending recovery and graceful shutdown.
-- [ ] Retry/backoff, dead-letter policy, downstream idempotency and crash-injection tests.
-- [ ] Real Redis/PostgreSQL integration tests with concurrent workers and RLS-enabled non-owner roles.
+- [x] Bounded production relay scheduler with trusted tenant/project scope discovery and graceful shutdown.
+- [x] Automated PostgreSQL lease heartbeat renewal with cancellation on lease loss.
+- [x] PostgreSQL-authoritative retry metadata, bounded exponential backoff with injectable jitter, and durable retry outbox events.
+- [x] Permanent failures and exhausted retry attempts enter a durable dead-letter terminal state.
+- [x] Outbox relay eligibility respects PostgreSQL `next_attempt_at`; Redis remains transport only.
+- [x] Relay crash-window integration test (Redis publish succeeds, process stops before PostgreSQL mark; expired outbox lease safely republishes).
+- [x] Real PostgreSQL/Redis CI integration tests for RLS under a non-owner, non-superuser, `NOBYPASSRLS` role, deterministic `SKIP LOCKED` behavior and Redis pending-message recovery.
+- [x] PostgreSQL task claim/fencing rejects duplicate execution after a terminal task transition.
+- [ ] Downstream side-effect idempotency/fencing contracts for each production tool adapter.
 
-**Exit criteria:** Demonstrated at-least-once delivery, safe duplicate handling, stale-worker rejection and recovery under injected crashes.
+**Exit criteria:** Relay-level at-least-once delivery, duplicate recovery, task claim fencing and RLS behavior are exercised in CI. Full Phase 6 production readiness still requires downstream side-effect idempotency contracts and production-topology/failover validation.
 
 ## Phase 7 — Production operations
 

@@ -35,6 +35,8 @@ function map(row) {
     status: row.status, attempt: row.attempt,
     createdAt: row.created_at, updatedAt: row.updated_at,
     startedAt: row.started_at, finishedAt: row.finished_at,
+    nextAttemptAt: row.next_attempt_at, failureCategory: row.failure_category,
+    deadLetteredAt: row.dead_lettered_at, maxAttempts: row.max_attempts,
     errorCode: row.error_code
   };
 }
@@ -142,6 +144,64 @@ export function createPostgresTaskStore({ pool } = {}) {
               AND status = 'running' AND worker_lease_until > NOW()
             RETURNING worker_lease_until`,
           [scope.tenantId, scope.projectId, planId, taskId, workerId, fence, leaseMs]
+        );
+        return result.rows[0] ?? null;
+      });
+    },
+    async retry({ tenantId, projectId, planId, taskId, workerId, fencingToken, idempotencyKey, failureCategory, errorCode, delayMs }) {
+      if (typeof idempotencyKey !== "string" || !idempotencyKey.trim()) throw new TypeError("idempotencyKey is required");
+      if (!["TRANSIENT", "RATE_LIMIT", "UPSTREAM_UNAVAILABLE", "TIMEOUT"].includes(failureCategory)) throw new TypeError("Invalid retry failureCategory");
+      if (!Number.isInteger(delayMs) || delayMs < 1 || delayMs > 3_600_000) throw new RangeError("delayMs must be 1-3600000");
+      const fence = typeof fencingToken === "bigint" ? fencingToken.toString() : String(fencingToken);
+      if (!/^[1-9][0-9]*$/.test(fence)) throw new TypeError("A valid fencingToken is required");
+      return scoped(pool, { tenantId, projectId }, async (client, scope) => {
+        const result = await client.query(
+          `UPDATE scc_task_runs
+              SET status = CASE WHEN attempt >= max_attempts THEN 'dead_lettered' ELSE 'queued' END,
+                  next_attempt_at = CASE WHEN attempt >= max_attempts THEN NULL
+                    ELSE NOW() + ($9 * INTERVAL '1 millisecond') END,
+                  failure_category = $8, error_code = $7,
+                  dead_lettered_at = CASE WHEN attempt >= max_attempts THEN NOW() ELSE NULL END,
+                  finished_at = CASE WHEN attempt >= max_attempts THEN NOW() ELSE NULL END,
+                  worker_lease_owner = NULL, worker_lease_until = NULL, updated_at = NOW()
+            WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4
+              AND worker_lease_owner = $5 AND fencing_token = $6
+              AND status = 'running' AND worker_lease_until > NOW()
+            RETURNING status, attempt, max_attempts, next_attempt_at`,
+          [scope.tenantId, scope.projectId, planId, taskId, workerId, fence,
+           typeof errorCode === "string" ? errorCode.slice(0, 100) : "TASK_EXECUTION_FAILED",
+           failureCategory, delayMs]
+        );
+        const row = result.rows[0];
+        if (!row) return null;
+        if (row.status === "queued") {
+          await client.query(
+            `INSERT INTO scc_task_outbox
+               (tenant_id, project_id, idempotency_key, plan_id, task_id, status)
+             VALUES ($1, $2, $3, $4, $5, 'pending')
+             ON CONFLICT (tenant_id, project_id, idempotency_key) DO NOTHING`,
+            [scope.tenantId, scope.projectId, `${idempotencyKey}:retry:${row.attempt}`, planId, taskId]
+          );
+        }
+        return { status: row.status, attempt: row.attempt, maxAttempts: row.max_attempts, nextAttemptAt: row.next_attempt_at };
+      });
+    },
+    async deadLetter({ tenantId, projectId, planId, taskId, workerId, fencingToken, errorCode, failureCategory = "PERMANENT" }) {
+      const fence = typeof fencingToken === "bigint" ? fencingToken.toString() : String(fencingToken);
+      if (!/^[1-9][0-9]*$/.test(fence)) throw new TypeError("A valid fencingToken is required");
+      return scoped(pool, { tenantId, projectId }, async (client, scope) => {
+        const result = await client.query(
+          `UPDATE scc_task_runs
+              SET status = 'dead_lettered', failure_category = $7,
+                  error_code = $8, dead_lettered_at = NOW(), finished_at = NOW(),
+                  next_attempt_at = NULL, worker_lease_owner = NULL,
+                  worker_lease_until = NULL, updated_at = NOW()
+            WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4
+              AND worker_lease_owner = $5 AND fencing_token = $6
+              AND status = 'running' AND worker_lease_until > NOW()
+            RETURNING status, attempt, dead_lettered_at`,
+          [scope.tenantId, scope.projectId, planId, taskId, workerId, fence,
+           failureCategory, typeof errorCode === "string" ? errorCode.slice(0, 100) : "TASK_EXECUTION_FAILED"]
         );
         return result.rows[0] ?? null;
       });
