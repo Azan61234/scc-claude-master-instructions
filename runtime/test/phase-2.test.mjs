@@ -55,6 +55,50 @@ test("write tools require approval bound to the exact tool payload", async () =>
   assert.equal(calls, 1);
 });
 
+test("durable approval is consumed before a write tool runs and cannot be reused", async () => {
+  let calls = 0;
+  let consumeCalls = 0;
+  const registry = createToolRegistry([{ name: "publish_document", description: "Publish document",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
+    effect: "write", target: "workspace:docs", execute: async () => { calls += 1; return "published"; } }]);
+  const toolCall = { name: "publish_document", input: { id: "doc-7" } };
+  const approvalRequest = { requestId: "approval-7", action: "tool:publish_document", target: "workspace:docs" };
+  const approvalStore = { async consume(input) {
+    consumeCalls += 1;
+    assert.equal(input.requestId, "approval-7");
+    assert.equal(input.action, "tool:publish_document");
+    assert.equal(input.target, "workspace:docs");
+    assert.equal(input.payloadHash, "a".repeat(64));
+    return { status: consumeCalls === 1 ? "consumed" : "already_consumed" };
+  } };
+  const context = { tenantId: "tenant-1", projectId: "project-1", principalId: "user-1" };
+  const result = await dispatchToolCall({ toolCall, registry, allowedTools: ["publish_document"],
+    approvalRequest, approvalStore, approvalContext: context, requireDurableApproval: true });
+  assert.equal(result.status, "executed");
+  const replay = await dispatchToolCall({ toolCall, registry, allowedTools: ["publish_document"],
+    approvalRequest, approvalStore, approvalContext: context, requireDurableApproval: true });
+  assert.equal(replay.status, "approval_required");
+  assert.equal(replay.reason, "durable_approval_already_consumed");
+  assert.equal(calls, 1);
+  assert.equal(consumeCalls, 2);
+});
+
+test("production write dispatch refuses the in-memory approval fallback when durable approval is required", async () => {
+  let calls = 0;
+  const registry = createToolRegistry([{ name: "delete_record", description: "Delete record",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
+    effect: "write", target: "database:records", execute: async () => { calls += 1; } }]);
+  const toolCall = { name: "delete_record", input: { id: "r-1" } };
+  const approvalRequest = createApprovalRequest({ action: "tool:delete_record", target: "database:records",
+    payload: { toolName: "delete_record", input: toolCall.input }, expiresAt: 5000 });
+  const result = await dispatchToolCall({ toolCall, registry, allowedTools: ["delete_record"],
+    approvalRequest, approval: { requestId: approvalRequest.requestId, approverId: "human-1", approved: true },
+    requireDurableApproval: true, now: 4000 });
+  assert.equal(result.status, "approval_required");
+  assert.equal(result.reason, "durable_approval_store_required");
+  assert.equal(calls, 0);
+});
+
 test("execution coordinator enforces budgets, returns tool calls pending, and records usage", async () => {
   const ledger = new BudgetLedger({ maxCalls: 1, maxInputTokens: 100, maxOutputTokens: 50, maxTotalTokens: 150 });
   const events = [];
