@@ -49,7 +49,7 @@ test("PostgreSQL durable approvals enforce RLS, separation of duties, one-time u
     const hash = "a".repeat(64);
     const decisions = new Map([
       ["requester-1", new Set(["approvals:request", "approvals:consume", "approvals:audit:read"])],
-      ["approver-1", new Set(["approvals:decide", "approvals:audit:read"])],
+      ["approver-1", new Set(["approvals:decide", "approvals:audit:read", "approvals:inbox:read"])],
       ["other-tenant-user", new Set(["approvals:request", "approvals:decide", "approvals:consume", "approvals:audit:read"])]
     ]);
     const store = createPostgresApprovalStore({
@@ -63,6 +63,9 @@ test("PostgreSQL durable approvals enforce RLS, separation of duties, one-time u
       target: "workspace:docs", payloadHash: hash, requesterId: "requester-1", expiresAt
     };
     assert.equal((await store.createRequest(request)).status, "pending");
+    const inbox = await store.listPending({ tenantId, projectId, readerId: "approver-1", limit: 10 });
+    assert.equal(inbox.status, "ok");
+    assert.equal(inbox.requests.some(item => item.requestId === requestId), true);
     assert.equal((await store.createRequest(request)).status, "already_exists");
     assert.equal((await store.createRequest({ ...request, payloadHash: "b".repeat(64) })).status, "request_id_conflict");
 
