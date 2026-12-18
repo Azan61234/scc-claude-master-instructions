@@ -42,6 +42,8 @@ test("PostgreSQL durable approvals enforce RLS, separation of duties, one-time u
     assert.equal(role.rows[0]?.current_user, "scc_runtime_test");
     assert.equal(role.rows[0]?.rolsuper, false);
     assert.equal(role.rows[0]?.rolbypassrls, false);
+    const deletePrivilege = await app.query("SELECT has_table_privilege(current_user, 'scc_approval_events', 'DELETE') AS can_delete");
+    assert.equal(deletePrivilege.rows[0].can_delete, false, "runtime role must not delete approval audit");
 
     const tenantId = "tenant-" + randomUUID();
     const projectId = "project-" + randomUUID();
@@ -50,7 +52,7 @@ test("PostgreSQL durable approvals enforce RLS, separation of duties, one-time u
     const decisions = new Map([
       ["requester-1", new Set(["approvals:request", "approvals:decide", "approvals:consume", "approvals:audit:read"])],
       ["approver-1", new Set(["approvals:decide", "approvals:audit:read", "approvals:inbox:read"])],
-      ["other-tenant-user", new Set(["approvals:request", "approvals:decide", "approvals:consume", "approvals:audit:read"])]
+      ["other-tenant-user", new Set(["approvals:request", "approvals:decide", "approvals:consume", "approvals:inbox:read", "approvals:audit:read"])]
     ]);
     const store = createPostgresApprovalStore({
       pool: app,
@@ -99,6 +101,9 @@ test("PostgreSQL durable approvals enforce RLS, separation of duties, one-time u
     assert.equal((await store.listEvents({
       tenantId: "other-tenant", projectId, requestId, readerId: "other-tenant-user"
     })).events.length, 0, "RLS must hide another tenant's approval audit");
+    assert.equal((await store.listPending({
+      tenantId: "other-tenant", projectId, readerId: "other-tenant-user"
+    })).requests.length, 0, "RLS must hide another tenant's approval requests");
 
     const dispatchRequestId = "approval-dispatch-" + randomUUID();
     const dispatchInput = { documentId: "document-" + randomUUID() };
@@ -156,6 +161,10 @@ test("PostgreSQL durable approvals enforce RLS, separation of duties, one-time u
       action: request.action, target: request.target, payloadHash: hash
     })).status, "denied");
 
+    await assert.rejects(() => admin.query(
+      "UPDATE scc_approval_requests SET payload_hash = $4 WHERE tenant_id = $1 AND project_id = $2 AND request_id = $3",
+      [tenantId, projectId, requestId, "e".repeat(64)]
+    ), /immutable/);
     await assert.rejects(() => admin.query(
       "UPDATE scc_approval_events SET reason = 'tampered' WHERE tenant_id = $1 AND project_id = $2 AND request_id = $3",
       [tenantId, projectId, requestId]
