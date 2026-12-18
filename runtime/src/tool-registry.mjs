@@ -47,7 +47,7 @@ export function createToolRegistry(definitions = []) {
   };
 }
 
-export async function dispatchToolCall({ toolCall, registry, allowedTools = [], approvalRequest = null, approval = null, approvalStore = null, approvalContext = null, requireDurableApproval = false, now = Date.now() }) {
+export async function dispatchToolCall({ toolCall, registry, allowedTools = [], approvalRequest = null, approval = null, approvalStore = null, approvalContext = null, requireDurableApproval = true, now = Date.now() }) {
   const tool = registry?.get?.(toolCall?.name);
   if (!tool) return { status: "denied", reason: "unknown_tool" };
   if (!allowedTools.includes(tool.name)) return { status: "denied", reason: "tool_not_allowlisted" };
