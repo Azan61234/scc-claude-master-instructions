@@ -102,6 +102,23 @@ export function createPostgresSideEffectReconciliationStore({ pool } = {}) {
       }
 
       return scoped(pool, { tenantId, projectId }, async (client, scope) => {
+        const findPriorResolution = async () => client.query(
+          `SELECT tool_name, idempotency_key, plan_id, task_id, outcome, operator_id,
+                  reason, evidence_reference
+             FROM scc_side_effect_reconciliation_events
+            WHERE tenant_id = $1 AND project_id = $2 AND resolution_id = $3`,
+          [scope.tenantId, scope.projectId, resolutionId]
+        );
+        const priorResult = await findPriorResolution();
+        if (priorResult.rows[0]) {
+          const row = priorResult.rows[0];
+          const same = row.tool_name === toolName && row.idempotency_key === idempotencyKey &&
+            row.plan_id === planId && row.task_id === taskId && row.outcome === outcome &&
+            row.operator_id === operatorId && row.reason === reason &&
+            row.evidence_reference === evidenceReference;
+          return { status: same ? "already_resolved" : "resolution_id_conflict" };
+        }
+
         // Keep lock ordering consistent with task execution: task first, operation second.
         const task = await client.query(
           `SELECT status, (status = 'running' AND worker_lease_until > NOW()) AS lease_active
@@ -111,19 +128,12 @@ export function createPostgresSideEffectReconciliationStore({ pool } = {}) {
           [scope.tenantId, scope.projectId, planId, taskId]
         );
         if (!task.rows[0]) return { status: "task_not_found" };
-        if (task.rows[0].lease_active) {
-          return { status: "active_execution" };
-        }
+        if (task.rows[0].lease_active) return { status: "active_execution" };
 
-        const prior = await client.query(
-          `SELECT tool_name, idempotency_key, plan_id, task_id, outcome, operator_id,
-                  reason, evidence_reference
-             FROM scc_side_effect_reconciliation_events
-            WHERE tenant_id = $1 AND project_id = $2 AND resolution_id = $3`,
-          [scope.tenantId, scope.projectId, resolutionId]
-        );
-        if (prior.rows[0]) {
-          const row = prior.rows[0];
+        // Recheck after locking the task to make concurrent identical resolutions idempotent.
+        const lockedPrior = await findPriorResolution();
+        if (lockedPrior.rows[0]) {
+          const row = lockedPrior.rows[0];
           const same = row.tool_name === toolName && row.idempotency_key === idempotencyKey &&
             row.plan_id === planId && row.task_id === taskId && row.outcome === outcome &&
             row.operator_id === operatorId && row.reason === reason &&
