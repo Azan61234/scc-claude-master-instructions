@@ -36,9 +36,11 @@ test("Prometheus exporter rejects incomplete and unsafe snapshots", () => {
 
 test("Prometheus output never accepts dynamic labels or arbitrary metric names", () => {
   const metrics = createRuntimeMetrics();
-  const snapshot = metrics.snapshot();
-  snapshot.counters.tenant_secret = 9;
-  snapshot.gauges.task_id = 4;
+  const base = metrics.snapshot();
+  const snapshot = {
+    counters: { ...base.counters, tenant_secret: 9 },
+    gauges: { ...base.gauges, task_id: 4 }
+  };
   const output = renderPrometheusMetrics(snapshot);
   assert.equal(output.includes("tenant_secret"), false);
   assert.equal(output.includes("task_id"), false);
