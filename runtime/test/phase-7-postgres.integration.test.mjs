@@ -246,6 +246,63 @@ test("PostgreSQL side-effect ledger enforces tenant RLS, active fencing and idem
     assert.equal((await reconciliation.listEvents({
       tenantId: "other-tenant", projectId, toolName: successBase.toolName, idempotencyKey: successKey
     })).length, 0, "reconciliation audit events must remain tenant-scoped");
+
+    // Stripe API v1 may prune idempotency keys after they are at least 24 hours
+    // old. A reconciled retry outside the provider's conservative 23-hour window
+    // must fail closed before the adapter can make another network request.
+    const expiredPlan = "plan-expired-" + randomUUID();
+    const expiredTask = "task-expired-" + randomUUID();
+    const expiredWorker = "worker-expired-" + randomUUID();
+    const expiredKey = "expired-" + randomUUID();
+    await admin.query(
+      `INSERT INTO scc_task_runs
+        (tenant_id, project_id, plan_id, task_id, specialist_id, status, attempt,
+         worker_lease_owner, worker_lease_until, fencing_token)
+       VALUES ($1, $2, $3, $4, 'test_specialist', 'running', 1, $5, NOW() + INTERVAL '2 minutes', 1)`,
+      [tenantId, projectId, expiredPlan, expiredTask, expiredWorker]
+    );
+    const expiredBase = {
+      tenantId, projectId, planId: expiredPlan, taskId: expiredTask, workerId: expiredWorker,
+      toolName: "stripe_payment_intents", idempotencyKey: expiredKey,
+      requestHash: "f".repeat(64), fencingToken: "1"
+    };
+    assert.equal((await store.begin(expiredBase)).status, "acquired");
+    assert.equal(await store.markIndeterminate({
+      tenantId, projectId, toolName: expiredBase.toolName,
+      idempotencyKey: expiredKey, fencingToken: "1", errorCode: "UPSTREAM_TIMEOUT"
+    }), true);
+    await admin.query(
+      `UPDATE scc_task_runs SET status = 'failed', worker_lease_owner = NULL,
+         worker_lease_until = NULL, finished_at = NOW()
+       WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4`,
+      [tenantId, projectId, expiredPlan, expiredTask]
+    );
+    const expiredResolutionId = "resolution-expired-" + randomUUID();
+    assert.equal((await reconciliation.reconcile({
+      tenantId, projectId, planId: expiredPlan, taskId: expiredTask,
+      toolName: expiredBase.toolName, idempotencyKey: expiredKey,
+      resolutionId: expiredResolutionId, outcome: "confirmed_not_executed",
+      operatorId: "operator-test", reason: "Provider lookup confirms no payment was created",
+      evidenceReference: "stripe-audit-" + randomUUID()
+    })).status, "reconciled_not_executed");
+    await admin.query(
+      `UPDATE scc_side_effect_operations SET created_at = NOW() - INTERVAL '25 hours'
+        WHERE tenant_id = $1 AND project_id = $2 AND tool_name = $3 AND idempotency_key = $4`,
+      [tenantId, projectId, expiredBase.toolName, expiredKey]
+    );
+    const expiredRetryWorker = "worker-expired-retry-" + randomUUID();
+    await admin.query(
+      `UPDATE scc_task_runs SET status = 'running', attempt = attempt + 1,
+         worker_lease_owner = $5, worker_lease_until = NOW() + INTERVAL '2 minutes',
+         fencing_token = 2, finished_at = NULL
+       WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4`,
+      [tenantId, projectId, expiredPlan, expiredTask, expiredRetryWorker]
+    );
+    assert.equal((await store.begin({
+      ...expiredBase, workerId: expiredRetryWorker, fencingToken: "2",
+      maxIdempotencyAgeMs: 23 * 60 * 60 * 1000
+    })).status, "provider_key_expired",
+    "provider key retention expiry must block a retry before any downstream call");
   } finally {
     await app.end();
     await admin.end();
