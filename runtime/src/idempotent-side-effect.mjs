@@ -47,7 +47,8 @@ export async function executeIdempotentSideEffect({
   const requestHash = hashSideEffectPayload({ toolName: tool.name, input });
   const claim = await store.begin({
     tenantId, projectId, toolName: tool.name, idempotencyKey,
-    requestHash, planId, taskId, workerId, fencingToken
+    requestHash, planId, taskId, workerId, fencingToken,
+    maxIdempotencyAgeMs: tool.idempotencyRetentionMs ?? null
   });
   if (claim.status !== "acquired") return { status: claim.status, resultReference: claim.resultReference };
 
