@@ -33,7 +33,7 @@ test("approval TTL is bounded and authorization receives explicit scope and perm
   const calls = [];
   const store = createPostgresApprovalStore({
     pool: { async connect() { throw new Error("unexpected database access"); } },
-    authorize: async input => { calls.push(input); return true; },
+    authorize: async input => { calls.push(input); return false; },
     maxTtlMs: 60_000
   });
   await assert.rejects(() => store.createRequest({
