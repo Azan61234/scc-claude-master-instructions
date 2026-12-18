@@ -48,7 +48,7 @@ test("PostgreSQL durable approvals enforce RLS, separation of duties, one-time u
     const requestId = "approval-" + randomUUID();
     const hash = "a".repeat(64);
     const decisions = new Map([
-      ["requester-1", new Set(["approvals:request", "approvals:consume", "approvals:audit:read"])],
+      ["requester-1", new Set(["approvals:request", "approvals:decide", "approvals:consume", "approvals:audit:read"])],
       ["approver-1", new Set(["approvals:decide", "approvals:audit:read", "approvals:inbox:read"])],
       ["other-tenant-user", new Set(["approvals:request", "approvals:decide", "approvals:consume", "approvals:audit:read"])]
     ]);
