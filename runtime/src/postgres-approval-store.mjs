@@ -189,7 +189,7 @@ export function createPostgresApprovalStore({ pool, authorize, maxTtlMs = 24 * 6
         if (row.status === "expired" || row.expired) {
           if (row.status !== "expired") {
             await client.query(
-              "UPDATE scc_approval_requests SET status = 'expired', updated_at = NOW() WHERE tenant_id = $1 AND project_id = $2 AND request_id = $3",
+              "UPDATE scc_approval_requests SET status = 'expired', decided_at = COALESCE(decided_at, NOW()), updated_at = NOW() WHERE tenant_id = $1 AND project_id = $2 AND request_id = $3",
               [bound.tenantId, bound.projectId, request]
             );
             await appendEvent(client, bound, request, "expired", actor, "Approval expired before use");
@@ -208,6 +208,36 @@ export function createPostgresApprovalStore({ pool, authorize, maxTtlMs = 24 * 6
         if (updated.rowCount !== 1) return { status: "expired_or_unavailable" };
         await appendEvent(client, bound, request, "consumed", actor);
         return { status: "consumed", requestId: request };
+      });
+    },
+
+    async listPending({ tenantId, projectId, readerId, limit = 50 } = {}) {
+      const scope = { tenantId, projectId };
+      const actor = requiredText(readerId, "readerId", 128);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        throw new RangeError("limit must be 1-100");
+      }
+      if (!await permitted({ principalId: actor, permission: "approvals:inbox:read", ...scope })) {
+        return { status: "forbidden", requests: [] };
+      }
+      return scoped(pool, scope, async (client, bound) => {
+        const result = await client.query(
+          `SELECT request_id, action, target, payload_hash, requester_id, status, expires_at, created_at
+             FROM scc_approval_requests
+            WHERE tenant_id = $1 AND project_id = $2
+              AND status = 'pending' AND expires_at > NOW()
+            ORDER BY expires_at ASC, created_at ASC
+            LIMIT $3`,
+          [bound.tenantId, bound.projectId, limit]
+        );
+        return {
+          status: "ok",
+          requests: result.rows.map(row => ({
+            requestId: row.request_id, action: row.action, target: row.target,
+            payloadHash: row.payload_hash, requesterId: row.requester_id,
+            status: row.status, expiresAt: row.expires_at, createdAt: row.created_at
+          }))
+        };
       });
     },
 
