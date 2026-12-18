@@ -121,3 +121,44 @@ test("worker rejects unsafe heartbeat intervals", () => {
     workerId: "worker-token-123456", executeTask: async () => {}, leaseMs: 1000, heartbeatIntervalMs: 500
   }), /heartbeatIntervalMs/);
 });
+
+
+test("worker schedules retryable failures through the durable task store before ack", async () => {
+  const calls = [];
+  const taskStore = {
+    claim: async () => ({ ...claim, attempt: 2 }),
+    renew: async () => ({ worker_lease_until: new Date() }),
+    get: async () => null,
+    finish: async () => { throw new Error("finish must not be used for retryable failure"); },
+    retry: async args => { calls.push(["retry", args]); return { status: "queued", nextAttemptAt: new Date() }; }
+  };
+  const worker = createTaskWorker({
+    queue: { ack: async id => calls.push(["ack", id]) },
+    taskStore, workerId: "worker-token-123456",
+    retryRandom: () => 0.5,
+    executeTask: async () => { throw Object.assign(new Error("temporary"), { code: "ETIMEDOUT" }); }
+  });
+  const result = await worker.handle({ messageId: "2-0", message });
+  assert.equal(result.status, "queued");
+  assert.equal(result.retryScheduled, true);
+  assert.deepEqual(calls.map(call => call[0]), ["retry", "ack"]);
+  assert.equal(calls[0][1].failureCategory, "TRANSIENT");
+  assert.equal(calls[0][1].delayMs, 2000);
+});
+
+test("worker sends permanent failures to durable dead-letter state", async () => {
+  const calls = [];
+  const taskStore = {
+    claim: async () => claim, renew: async () => ({ worker_lease_until: new Date() }),
+    get: async () => null, finish: async () => null,
+    deadLetter: async args => { calls.push(["deadLetter", args]); return { status: "dead_lettered" }; }
+  };
+  const worker = createTaskWorker({
+    queue: { ack: async id => calls.push(["ack", id]) },
+    taskStore, workerId: "worker-token-123456",
+    executeTask: async () => { throw Object.assign(new Error("invalid"), { code: "INVALID_INPUT" }); }
+  });
+  const result = await worker.handle({ messageId: "3-0", message });
+  assert.equal(result.status, "dead_lettered");
+  assert.deepEqual(calls.map(call => call[0]), ["deadLetter", "ack"]);
+});
