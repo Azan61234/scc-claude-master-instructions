@@ -4,7 +4,7 @@ import { createAnthropicProvider } from "../src/anthropic-provider.mjs";
 import { createToolRegistry, dispatchToolCall } from "../src/tool-registry.mjs";
 import { executeTask } from "../src/execute-task.mjs";
 import { BudgetLedger } from "../src/budget-ledger.mjs";
-import { createApprovalRequest } from "../src/approval.mjs";
+import { createApprovalRequest, payloadHash } from "../src/approval.mjs";
 
 test("Anthropic adapter normalizes Messages API responses and disables hidden SDK retries", async () => {
   let optionsSeen;
@@ -63,12 +63,13 @@ test("durable approval is consumed before a write tool runs and cannot be reused
     effect: "write", target: "workspace:docs", execute: async () => { calls += 1; return "published"; } }]);
   const toolCall = { name: "publish_document", input: { id: "doc-7" } };
   const approvalRequest = { requestId: "approval-7", action: "tool:publish_document", target: "workspace:docs" };
+  const expectedHash = payloadHash({ toolName: "publish_document", input: toolCall.input });
   const approvalStore = { async consume(input) {
     consumeCalls += 1;
     assert.equal(input.requestId, "approval-7");
     assert.equal(input.action, "tool:publish_document");
     assert.equal(input.target, "workspace:docs");
-    assert.equal(input.payloadHash, "a".repeat(64));
+    assert.equal(input.payloadHash, expectedHash);
     return { status: consumeCalls === 1 ? "consumed" : "already_consumed" };
   } };
   const context = { tenantId: "tenant-1", projectId: "project-1", principalId: "user-1" };
