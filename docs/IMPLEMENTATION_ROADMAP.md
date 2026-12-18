@@ -75,10 +75,11 @@
 - [x] Permanent failures and exhausted retry attempts enter a durable dead-letter terminal state.
 - [x] Outbox relay eligibility respects PostgreSQL `next_attempt_at`; Redis remains transport only.
 - [x] Relay crash-window integration test (Redis publish succeeds, process stops before PostgreSQL mark; expired outbox lease safely republishes).
-- [x] Real PostgreSQL/Redis CI integration tests for concurrent outbox claims and RLS under a non-owner, non-superuser, NOBYPASSRLS role.
+- [x] Real PostgreSQL/Redis CI integration tests for RLS under a non-owner, non-superuser, `NOBYPASSRLS` role, deterministic `SKIP LOCKED` behavior and Redis pending-message recovery.
+- [x] PostgreSQL task claim/fencing rejects duplicate execution after a terminal task transition.
 - [ ] Downstream side-effect idempotency/fencing contracts for each production tool adapter.
 
-**Exit criteria:** Relay-level at-least-once delivery, duplicate recovery and RLS/concurrent-claim behavior are exercised in CI. Full Phase 6 production readiness still requires downstream side-effect idempotency contracts and production-topology/failover validation.
+**Exit criteria:** Relay-level at-least-once delivery, duplicate recovery, task claim fencing and RLS behavior are exercised in CI. Full Phase 6 production readiness still requires downstream side-effect idempotency contracts and production-topology/failover validation.
 
 ## Phase 7 — Production operations
 
