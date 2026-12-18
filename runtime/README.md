@@ -74,7 +74,7 @@ Apply migration 007 through the normal reviewed migration process and grant SELE
 
 Run unit tests with `npm test`. The PostgreSQL side-effect integration test runs only when SCC_PG_ADMIN_URL and SCC_PG_APP_URL point to the disposable scc_test database. It does not target production.
 
-**Not production-ready yet:** provider-specific idempotency adapters, reconciliation tooling, actual secret-manager integrations, measured SLOs/alerts, backup-restore drills and production failover validation remain open.
+**Not production-ready yet:** provider-specific idempotency adapters, authenticated operator UI/composition-root integration, actual secret-manager integrations, measured SLOs/alerts, backup-restore drills and production failover validation remain open.
 
 
 ## Side-effect reconciliation (Phase 7.2)
@@ -83,4 +83,4 @@ Apply migrations in order through `008_side_effect_reconciliation.sql`. Grant th
 
 Use `createPostgresSideEffectReconciliationStore({ pool })` from the authenticated application composition root. `listPending` returns a bounded page of started/indeterminate operations; `listEvents` returns the audit trail for one operation; `reconcile` accepts only `confirmed_succeeded` or `confirmed_not_executed`. Tenant/project scope and operator ID must come from authenticated server-side context, never model output or browser-supplied identity. Require a human to verify provider evidence before calling `reconcile`.
 
-A confirmed success becomes terminal and is replayed without another external call. Confirmed non-execution becomes retryable and atomically requeues an eligible task plus its durable outbox dispatch; a new worker must hold a fresh active task lease/fencing token before it can acquire the existing idempotency key. Active task leases block reconciliation. Dead-lettered and already-succeeded tasks are not automatically revived. Ambiguous outcomes stay quarantined. This is an operator workflow primitive, not a provider integration or exactly-once guarantee.
+A confirmed success becomes terminal and atomically requeues an eligible non-terminal task so it can resume using the saved provider reference. Confirmed non-execution becomes retryable and atomically requeues the task plus its durable outbox dispatch; a new worker must hold a fresh active task lease/fencing token before it can acquire the existing idempotency key. Active task leases block reconciliation. Dead-lettered and already-succeeded tasks are not automatically revived. Ambiguous outcomes stay quarantined. This is an operator workflow primitive, not a provider integration or exactly-once guarantee.
