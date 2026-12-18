@@ -53,6 +53,19 @@ test("approval TTL is bounded and authorization receives explicit scope and perm
   });
 });
 
+test("approval inbox requires a dedicated permission and bounded pagination", async () => {
+  let permission;
+  let connects = 0;
+  const store = createPostgresApprovalStore({
+    pool: { async connect() { connects += 1; throw new Error("unexpected database access"); } },
+    authorize: async input => { permission = input.permission; return false; }
+  });
+  assert.equal((await store.listPending({ tenantId: "tenant-a", projectId: "project-a", readerId: "reader-1" })).status, "forbidden");
+  assert.equal(permission, "approvals:inbox:read");
+  await assert.rejects(() => store.listPending({ tenantId: "tenant-a", projectId: "project-a", readerId: "reader-1", limit: 101 }), /limit must/);
+  assert.equal(connects, 0);
+});
+
 test("approval event listing requires an explicit audit-read permission", async () => {
   let permission;
   const store = createPostgresApprovalStore({
