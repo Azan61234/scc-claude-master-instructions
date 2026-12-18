@@ -18,5 +18,6 @@ Provide `poll({ signal })` and optional `recoverPending({ signal })` functions t
 - This is a process-loop primitive, not a daemon, service manager or deployment.
 - The injected poll function must honor AbortSignal and use bounded blocking reads.
 - In-flight handlers must honor AbortSignal or have their own hard execution deadlines; graceful shutdown waits for them.
-- Heartbeat renewal, retry/backoff, dead-letter routing, real Redis/PostgreSQL integration tests and process restart policy remain outstanding.
+- The task worker now renews its PostgreSQL lease automatically at a bounded interval while execution is active. A failed/expired renewal aborts the task signal and prevents stale completion or queue acknowledgement.
+- Retry/backoff, dead-letter routing, real Redis/PostgreSQL integration tests and process restart policy remain outstanding.
 - No live infrastructure or production credentials were used.
