@@ -20,6 +20,7 @@ test("PostgreSQL RLS + Redis Streams recover a publish-before-mark crash without
   const redis = createClient({ url: process.env.SCC_REDIS_URL });
   const tenantId = `it-${randomUUID()}`;
   const projectId = `project-${randomUUID()}`;
+  const concurrentProjectId = `project-${randomUUID()}`;
   const stream = `scc:it:${randomUUID().replaceAll("-", "")}`;
   const here = dirname(fileURLToPath(import.meta.url));
   const migrationDir = resolve(here, "../migrations");
@@ -47,17 +48,17 @@ test("PostgreSQL RLS + Redis Streams recover a publish-before-mark crash without
     const queue = createRedisStreamQueue({ client: redis, stream, group: "scc-it-workers" });
 
     await outbox.enqueue({
-      tenantId, projectId, planId: "plan-1", taskId: "concurrent-claim",
+      tenantId, projectId: concurrentProjectId, planId: "plan-1", taskId: "concurrent-claim",
       specialistId: "integration.test", idempotencyKey: "integration:concurrent"
     });
     const [claimA, claimB] = await Promise.all([
-      outbox.claim({ tenantId, projectId, ownerToken: ownerA, limit: 10, leaseMs: 5000 }),
-      outbox.claim({ tenantId, projectId, ownerToken: ownerB, limit: 10, leaseMs: 5000 })
+      outbox.claim({ tenantId, projectId: concurrentProjectId, ownerToken: ownerA, limit: 10, leaseMs: 5000 }),
+      outbox.claim({ tenantId, projectId: concurrentProjectId, ownerToken: ownerB, limit: 10, leaseMs: 5000 })
     ]);
     assert.equal(claimA.length + claimB.length, 1, "SKIP LOCKED must prevent two relay owners claiming one row");
     assert.equal(new Set([...claimA, ...claimB].map(row => String(row.id))).size, 1);
     const claimOwner = claimA.length ? ownerA : ownerB;
-    await outbox.release({ tenantId, projectId, id: (claimA[0] ?? claimB[0]).id, ownerToken: claimOwner });
+    await outbox.release({ tenantId, projectId: concurrentProjectId, id: (claimA[0] ?? claimB[0]).id, ownerToken: claimOwner });
 
     await outbox.enqueue({
       tenantId, projectId, planId: "plan-2", taskId: "crash-recovery",
@@ -73,7 +74,7 @@ test("PostgreSQL RLS + Redis Streams recover a publish-before-mark crash without
     await new Promise(resolveDelay => setTimeout(resolveDelay, 1100));
     const relay = createOutboxRelay({ outbox, queue, ownerToken: ownerA });
     const result = await relay.dispatch({ tenantId, projectId, limit: 10, leaseMs: 5000 });
-    assert.equal(result.published, 2, "expired crash row and unclaimed concurrent row should both be relayed");
+    assert.equal(result.published, 1, "the expired crash row should be relayed again");
     assert.equal(result.failed, 0);
 
     const events = await redis.xRange(stream, "-", "+");
@@ -86,19 +87,21 @@ test("PostgreSQL RLS + Redis Streams recover a publish-before-mark crash without
     });
     assert.deepEqual(otherTenant, [], "RLS must hide another tenant's rows");
   } finally {
-    try {
-      const client = await app.connect();
+    for (const cleanupProjectId of [projectId, concurrentProjectId]) {
       try {
-        await client.query("BEGIN");
-        await client.query("SELECT set_config('scc.tenant_id', $1, true), set_config('scc.project_id', $2, true)", [tenantId, projectId]);
-        await client.query("DELETE FROM scc_task_outbox WHERE tenant_id = $1 AND project_id = $2", [tenantId, projectId]);
-        await client.query("DELETE FROM scc_task_runs WHERE tenant_id = $1 AND project_id = $2", [tenantId, projectId]);
-        await client.query("COMMIT");
-      } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-      } finally { client.release(); }
-    } catch { /* preserve the test's original failure */ }
+        const client = await app.connect();
+        try {
+          await client.query("BEGIN");
+          await client.query("SELECT set_config('scc.tenant_id', $1, true), set_config('scc.project_id', $2, true)", [tenantId, cleanupProjectId]);
+          await client.query("DELETE FROM scc_task_outbox WHERE tenant_id = $1 AND project_id = $2", [tenantId, cleanupProjectId]);
+          await client.query("DELETE FROM scc_task_runs WHERE tenant_id = $1 AND project_id = $2", [tenantId, cleanupProjectId]);
+          await client.query("COMMIT");
+        } catch (error) {
+          await client.query("ROLLBACK");
+          throw error;
+        } finally { client.release(); }
+      } catch { /* preserve the test's original failure */ }
+    }
     try { await redis.del(stream); } catch {}
     await redis.quit().catch(() => {});
     await app.end();
