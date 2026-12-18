@@ -67,9 +67,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
-      - name: Install infrastructure test clients
+      - name: Install pinned infrastructure test clients
         working-directory: runtime
-        run: npm install --no-save pg redis
+        run: npm install --no-save --package-lock=false pg@8.16.3 redis@5.8.2
       - name: Run unit and PostgreSQL/Redis integration tests
         working-directory: runtime
         run: node --test test/*.test.mjs
