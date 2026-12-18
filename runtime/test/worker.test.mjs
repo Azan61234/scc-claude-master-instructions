@@ -62,3 +62,60 @@ test("worker validates task references and does not accept arbitrary message pay
   await assert.rejects(() => h.worker.handle({ messageId: "1-0", message: { ...message, taskId: "" } }), /taskId/);
   assert.equal(h.calls.length, 0);
 });
+
+
+test("worker automatically renews its lease while execution is active", async () => {
+  let renewals = 0;
+  const calls = [];
+  const taskStore = {
+    claim: async () => claim,
+    renew: async () => { renewals += 1; return { worker_lease_until: new Date() }; },
+    finish: async args => { calls.push(["finish", args]); return { status: "succeeded" }; },
+    get: async () => null
+  };
+  const worker = createTaskWorker({
+    queue: { ack: async id => calls.push(["ack", id]) },
+    taskStore, workerId: "worker-token-123456", leaseMs: 1000, heartbeatIntervalMs: 100,
+    executeTask: async ({ signal }) => {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, 280);
+        signal.addEventListener("abort", () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+      });
+      return "completed";
+    }
+  });
+  const result = await worker.handle({ messageId: "1-0", message });
+  assert.equal(result.status, "succeeded");
+  assert.ok(renewals >= 2, `expected at least 2 renewals, got ${renewals}`);
+  assert.deepEqual(calls.map(call => call[0]), ["finish", "ack"]);
+});
+
+test("worker cancels execution and refuses completion when heartbeat loses the lease", async () => {
+  let finishCalls = 0;
+  let ackCalls = 0;
+  const taskStore = {
+    claim: async () => claim,
+    renew: async () => null,
+    finish: async () => { finishCalls += 1; return { status: "succeeded" }; },
+    get: async () => null
+  };
+  const worker = createTaskWorker({
+    queue: { ack: async () => { ackCalls += 1; } },
+    taskStore, workerId: "worker-token-123456", leaseMs: 1000, heartbeatIntervalMs: 100,
+    executeTask: async ({ signal }) => new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    })
+  });
+  const result = await worker.handle({ messageId: "1-0", message });
+  assert.equal(result.status, "lease_lost");
+  assert.equal(finishCalls, 0);
+  assert.equal(ackCalls, 0);
+});
+
+test("worker rejects unsafe heartbeat intervals", () => {
+  assert.throws(() => createTaskWorker({
+    queue: { ack: async () => {} },
+    taskStore: { claim: async () => null, finish: async () => null, get: async () => null, renew: async () => null },
+    workerId: "worker-token-123456", executeTask: async () => {}, leaseMs: 1000, heartbeatIntervalMs: 500
+  }), /heartbeatIntervalMs/);
+});
