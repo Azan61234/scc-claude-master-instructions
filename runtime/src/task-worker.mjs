@@ -18,15 +18,16 @@ function startLeaseHeartbeat({ taskStore, scope, workerId, fencingToken, leaseMs
   let stopped = false;
   let leaseLost = false;
   let timer;
-  let resolveStopped;
-  const stoppedPromise = new Promise(resolve => { resolveStopped = resolve; });
+  let wakeTimer;
 
   const loop = async () => {
     if (stopped) return;
     await new Promise(resolve => {
+      wakeTimer = resolve;
       timer = setTimeout(resolve, intervalMs);
       timer.unref?.();
     });
+    wakeTimer = undefined;
     if (stopped) return;
     try {
       const renewed = await taskStore.renew({ ...scope, workerId, fencingToken, leaseMs });
@@ -53,7 +54,7 @@ function startLeaseHeartbeat({ taskStore, scope, workerId, fencingToken, leaseMs
     async stop() {
       stopped = true;
       clearTimeout(timer);
-      resolveStopped();
+      wakeTimer?.();
       await promise;
     }
   };
