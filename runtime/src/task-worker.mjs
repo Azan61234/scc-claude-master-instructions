@@ -98,7 +98,7 @@ export function createTaskWorker({
       const claim = await taskStore.claim({ ...scope, workerId, leaseMs });
       if (!claim) {
         const existing = await taskStore.get(scope);
-        if (existing && ["succeeded", "failed", "cancelled"].includes(existing.status)) {
+        if (existing && ["succeeded", "failed", "cancelled", "dead_lettered"].includes(existing.status)) {
           await queue.ack(messageId);
           return { status: "duplicate_terminal", acknowledged: true };
         }
@@ -117,6 +117,7 @@ export function createTaskWorker({
       });
       let terminalStatus = "succeeded";
       let errorCode = null;
+      let failureCategory = null;
       let result;
       try {
         result = await executeTask(Object.freeze({
@@ -138,6 +139,28 @@ export function createTaskWorker({
       }
 
       if (heartbeat.leaseLost) return { status: "lease_lost", acknowledged: false };
+      if (terminalStatus === "failed" && failureCategory !== "PERMANENT" && typeof taskStore.retry === "function") {
+        const delayMs = calculateRetryDelay({
+          attempt: Number(claim.attempt ?? 1),
+          baseDelayMs: retryBaseDelayMs,
+          maxDelayMs: retryMaxDelayMs,
+          jitterRatio: retryJitterRatio,
+          random: retryRandom
+        });
+        const retried = await taskStore.retry({
+          ...scope, workerId, fencingToken,
+          idempotencyKey: message.idempotencyKey,
+          failureCategory, errorCode, delayMs
+        });
+        if (!retried) return { status: "lease_lost", acknowledged: false };
+        await queue.ack(messageId);
+        return {
+          status: retried.status, acknowledged: true,
+          retryScheduled: retried.status === "queued",
+          deadLettered: retried.status === "dead_lettered",
+          nextAttemptAt: retried.nextAttemptAt
+        };
+      }
       if (terminalStatus === "failed" && failureCategory === "PERMANENT" && typeof taskStore.deadLetter === "function") {
         const dead = await taskStore.deadLetter({ ...scope, workerId, fencingToken, errorCode, failureCategory });
         if (!dead) return { status: "lease_lost", acknowledged: false };
