@@ -8,9 +8,10 @@
 - Repaired malformed literal newline sequences in the earlier orchestration draft's README, task routing and token policy.
 - Clarified the boundary between Claude-native Skills and runtime-enforced model switching, agent execution, memory, budgets and telemetry.
 - Added CI validation for the agent registry and tests.
-
 - Added an optional Node.js runtime foundation for deterministic model routing, registry discovery, per-task budget accounting, payload-bound approval checks and safe task planning.
 - Added runtime unit tests and expanded CI to execute them. No Anthropic API calls or external actions are performed by this foundation.
+- Added an authenticated identity boundary with opaque session contexts, per-decision session and tenant-membership revalidation, fail-closed permission checks and a durable-approval adapter.
+- Added unit coverage for expired/revoked sessions, forged identities, cross-tenant/project access, permission changes and authorization-provider failures.
 
 ## 2.0.0 — 2026-12-11
 - Centralised token-efficiency rules in `docs/TOKEN_EFFICIENCY.md`; removed duplicated long policy sections.
