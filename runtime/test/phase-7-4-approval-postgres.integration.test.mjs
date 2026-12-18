@@ -160,11 +160,11 @@ test("PostgreSQL durable approvals enforce RLS, separation of duties, one-time u
       "UPDATE scc_approval_events SET reason = 'tampered' WHERE tenant_id = $1 AND project_id = $2 AND request_id = $3",
       [tenantId, projectId, requestId]
     ), /append-only/);
-    await assert.rejects(() => app.query(
+    await assert.rejects(() => admin.query(
       "DELETE FROM scc_approval_events WHERE tenant_id = $1 AND project_id = $2 AND request_id = $3",
       [tenantId, projectId, requestId]
     ), /append-only/);
-    await assert.rejects(() => app.query(
+    await assert.rejects(() => admin.query(
       "DELETE FROM scc_approval_requests WHERE tenant_id = $1 AND project_id = $2 AND request_id = $3",
       [tenantId, projectId, requestId]
     ), /cannot be deleted/);
