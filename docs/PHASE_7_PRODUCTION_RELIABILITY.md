@@ -8,6 +8,7 @@
 - A downstream idempotency contract for write adapters.
 - Unknown remote outcomes are quarantined and never automatically replayed.
 - Readiness/liveness probes with bounded dependency checks and payload-free output.
+- Bounded-cardinality task/worker/outbox counters and gauges with an optional task-worker metrics sink.
 - An allowlisted secret-provider boundary; concrete vault/cloud integrations remain deployment adapters.
 - Unit tests and an opt-in PostgreSQL RLS/fencing integration test using the dedicated non-owner runtime role.
 
