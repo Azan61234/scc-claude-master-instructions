@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createPostgresSideEffectStore } from "../src/postgres-side-effect-store.mjs";
+import { createPostgresSideEffectReconciliationStore } from "../src/postgres-side-effect-reconciliation-store.mjs";
 import { getIntegrationTestConfig } from "./integration-test-config.mjs";
 
 const integrationConfig = getIntegrationTestConfig();
