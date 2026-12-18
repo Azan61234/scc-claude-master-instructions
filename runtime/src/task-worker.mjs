@@ -123,6 +123,7 @@ export function createTaskWorker({
         result = await executeTask(Object.freeze({
           ...scope,
           idempotencyKey: message.idempotencyKey,
+          workerId,
           specialistId: claim.specialist_id,
           fencingToken,
           renewLease: () => taskStore.renew({ ...scope, workerId, fencingToken, leaseMs }),
