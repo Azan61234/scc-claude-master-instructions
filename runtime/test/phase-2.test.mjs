@@ -45,12 +45,12 @@ test("write tools require approval bound to the exact tool payload", async () =>
   const approvalRequest = createApprovalRequest({ action: "tool:update_record", target: "test-system",
     payload: { toolName: "update_record", input: toolCall.input }, expiresAt: 5000 });
   const result = await dispatchToolCall({ toolCall, registry, allowedTools: ["update_record"], approvalRequest,
-    approval: { requestId: approvalRequest.requestId, approverId: "human-1", approved: true }, now: 4000 });
+    approval: { requestId: approvalRequest.requestId, approverId: "human-1", approved: true }, requireDurableApproval: false, now: 4000 });
   assert.equal(result.status, "executed");
   assert.equal(calls, 1);
   const changed = await dispatchToolCall({ toolCall: { ...toolCall, input: { id: "43" } }, registry,
     allowedTools: ["update_record"], approvalRequest,
-    approval: { requestId: approvalRequest.requestId, approverId: "human-1", approved: true }, now: 4000 });
+    approval: { requestId: approvalRequest.requestId, approverId: "human-1", approved: true }, requireDurableApproval: false, now: 4000 });
   assert.equal(changed.status, "approval_required");
   assert.equal(calls, 1);
 });
@@ -94,7 +94,7 @@ test("production write dispatch refuses the in-memory approval fallback when dur
     payload: { toolName: "delete_record", input: toolCall.input }, expiresAt: 5000 });
   const result = await dispatchToolCall({ toolCall, registry, allowedTools: ["delete_record"],
     approvalRequest, approval: { requestId: approvalRequest.requestId, approverId: "human-1", approved: true },
-    requireDurableApproval: true, now: 4000 });
+    now: 4000 });
   assert.equal(result.status, "approval_required");
   assert.equal(result.reason, "durable_approval_store_required");
   assert.equal(calls, 0);
