@@ -20,7 +20,6 @@ export function createRuntimeHealth({ checks, timeoutMs = 1500, clock = () => Da
         Promise.resolve().then(() => check()),
         new Promise((_, reject) => {
           timer = setTimeout(() => reject(Object.assign(new Error("timeout"), { code: "HEALTH_TIMEOUT" })), timeoutMs);
-          timer.unref?.();
         })
       ]);
       return { name, status: outcome === false ? "failed" : "ok", durationMs: Math.max(0, clock() - started) };
