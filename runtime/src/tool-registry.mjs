@@ -2,6 +2,7 @@ import { payloadHash, verifyApproval } from "./approval.mjs";
 import { executeIdempotentSideEffect } from "./idempotent-side-effect.mjs";
 
 const NAME = /^[a-z][a-z0-9_]{1,63}$/;
+const registryInternals = new WeakMap();
 
 function validateSchema(schema, value, path = "input") {
   if (!schema || typeof schema !== "object" || Array.isArray(schema)) throw new TypeError("Tool inputSchema must be a JSON Schema object");
@@ -47,8 +48,15 @@ export function createToolRegistry(definitions = []) {
     if (tool.effect === "write" && (typeof tool.target !== "string" || !tool.target.trim())) throw new TypeError(`Write tool ${tool.name} requires a fixed target scope`);
     tools.set(tool.name, Object.freeze({ ...tool }));
   }
-  return {
-    get(name) { return tools.get(name); },
+  const registry = Object.freeze({
+    // Public lookup intentionally exposes metadata only. The executable adapter
+    // remains private to dispatchToolCall so callers cannot bypass write policy.
+    get(name) {
+      const tool = tools.get(name);
+      if (!tool) return undefined;
+      const { execute, ...metadata } = tool;
+      return Object.freeze(metadata);
+    },
     definitions({ allowedTools = [] } = {}) {
       const allowed = new Set(allowedTools);
       return [...tools.values()].filter(tool => allowed.has(tool.name)).map(tool => ({
@@ -58,7 +66,9 @@ export function createToolRegistry(definitions = []) {
       }));
     },
     names() { return [...tools.keys()]; }
-  };
+  });
+  registryInternals.set(registry, tools);
+  return registry;
 }
 
 /**
@@ -71,7 +81,7 @@ export async function dispatchToolCall({
   approvalStore = null, approvalContext = null, requireDurableApproval = true,
   sideEffectStore = null, executionContext = null, now = Date.now()
 }) {
-  const tool = registry?.get?.(toolCall?.name);
+  const tool = registry && typeof registry === "object" ? registryInternals.get(registry)?.get(toolCall?.name) : undefined;
   if (!tool) return { status: "denied", reason: "unknown_tool" };
   if (!allowedTools.includes(tool.name)) return { status: "denied", reason: "tool_not_allowlisted" };
   try {
