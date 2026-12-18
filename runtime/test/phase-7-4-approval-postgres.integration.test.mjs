@@ -156,7 +156,7 @@ test("PostgreSQL durable approvals enforce RLS, separation of duties, one-time u
       action: request.action, target: request.target, payloadHash: hash
     })).status, "denied");
 
-    await assert.rejects(() => app.query(
+    await assert.rejects(() => admin.query(
       "UPDATE scc_approval_events SET reason = 'tampered' WHERE tenant_id = $1 AND project_id = $2 AND request_id = $3",
       [tenantId, projectId, requestId]
     ), /append-only/);
