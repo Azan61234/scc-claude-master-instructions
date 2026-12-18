@@ -102,6 +102,11 @@ export function createPostgresSideEffectReconciliationStore({ pool } = {}) {
       }
 
       return scoped(pool, { tenantId, projectId }, async (client, scope) => {
+        // Serialize reuse of a resolution ID even when callers target different tasks.
+        await client.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+          [scope.tenantId + ":" + scope.projectId + ":" + resolutionId]
+        );
         const findPriorResolution = async () => client.query(
           `SELECT tool_name, idempotency_key, plan_id, task_id, outcome, operator_id,
                   reason, evidence_reference
@@ -217,7 +222,9 @@ export function createPostgresSideEffectReconciliationStore({ pool } = {}) {
           [scope.tenantId, scope.projectId, toolName, idempotencyKey, nextStatus,
            outcome === "confirmed_succeeded" ? evidenceReference : null]
         );
-        if (update.rowCount !== 1) return { status: "not_reconcilable" };
+        if (update.rowCount !== 1) {
+          throw new Error("Side-effect state changed during locked reconciliation");
+        }
 
         await client.query(
           `INSERT INTO scc_side_effect_reconciliation_events
