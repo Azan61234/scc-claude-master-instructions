@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createPostgresApprovalStore } from "../src/postgres-approval-store.mjs";
+import { payloadHash } from "../src/approval.mjs";
+import { createToolRegistry, dispatchToolCall } from "../src/tool-registry.mjs";
 import { getIntegrationTestConfig } from "./integration-test-config.mjs";
 
 const integrationConfig = getIntegrationTestConfig();
@@ -94,6 +96,49 @@ test("PostgreSQL durable approvals enforce RLS, separation of duties, one-time u
     assert.equal((await store.listEvents({
       tenantId: "other-tenant", projectId, requestId, readerId: "other-tenant-user"
     })).events.length, 0, "RLS must hide another tenant's approval audit");
+
+    const dispatchRequestId = "approval-dispatch-" + randomUUID();
+    const dispatchInput = { documentId: "document-" + randomUUID() };
+    const dispatchHash = payloadHash({ toolName: "publish_document", input: dispatchInput });
+    assert.equal((await store.createRequest({
+      tenantId, projectId, requestId: dispatchRequestId,
+      action: "tool:publish_document", target: "workspace:docs",
+      payloadHash: dispatchHash, requesterId: "requester-1", expiresAt: Date.now() + 5 * 60_000
+    })).status, "pending");
+    assert.equal((await store.decide({
+      tenantId, projectId, requestId: dispatchRequestId, approverId: "approver-1",
+      decision: "approve", reason: "Exact document and destination were reviewed"
+    })).status, "approved");
+    let dispatchCalls = 0;
+    const registry = createToolRegistry([{
+      name: "publish_document", description: "Publish one approved document",
+      inputSchema: { type: "object", properties: { documentId: { type: "string" } },
+        required: ["documentId"], additionalProperties: false },
+      effect: "write", target: "workspace:docs",
+      execute: async () => { dispatchCalls += 1; return "published"; }
+    }]);
+    const dispatchArgs = {
+      toolCall: { name: "publish_document", input: dispatchInput },
+      registry, allowedTools: ["publish_document"],
+      approvalRequest: { requestId: dispatchRequestId, action: "tool:publish_document", target: "workspace:docs" },
+      approvalStore: store, approvalContext: { tenantId, projectId, principalId: "requester-1" },
+      requireDurableApproval: true
+    };
+    assert.equal((await dispatchToolCall(dispatchArgs)).status, "executed");
+    assert.equal((await dispatchToolCall(dispatchArgs)).reason, "durable_approval_already_consumed");
+    assert.equal(dispatchCalls, 1, "one-time approval must prevent duplicate tool execution");
+
+    const expiredRequestId = "approval-expired-" + randomUUID();
+    await admin.query(
+      `INSERT INTO scc_approval_requests
+         (tenant_id, project_id, request_id, action, target, payload_hash, requester_id, status, expires_at)
+       VALUES ($1, $2, $3, 'tool:publish_document', 'workspace:docs', $4, 'requester-1', 'pending', NOW() - INTERVAL '1 minute')`,
+      [tenantId, projectId, expiredRequestId, "d".repeat(64)]
+    );
+    assert.equal((await store.consume({
+      tenantId, projectId, requestId: expiredRequestId, consumerId: "requester-1",
+      action: "tool:publish_document", target: "workspace:docs", payloadHash: "d".repeat(64)
+    })).status, "expired");
 
     const denied = await store.createRequest({
       ...request, requestId: "approval-" + randomUUID(), requesterId: "requester-1"
