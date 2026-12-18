@@ -67,6 +67,38 @@ test("PostgreSQL side-effect ledger enforces tenant RLS, active fencing and idem
     );
 
     const store = createPostgresSideEffectStore({ pool: app });
+
+    // A denied approval must release the claim only while the same fenced task
+    // lease is still active; the provider is never called for this operation.
+    const gatePlan = "plan-gate-" + randomUUID();
+    const gateTask = "task-gate-" + randomUUID();
+    const gateWorker = "worker-gate-" + randomUUID();
+    const gateKey = "gate-" + randomUUID();
+    await admin.query(
+      `INSERT INTO scc_task_runs
+        (tenant_id, project_id, plan_id, task_id, specialist_id, status, attempt,
+         worker_lease_owner, worker_lease_until, fencing_token)
+       VALUES ($1, $2, $3, $4, 'test_specialist', 'running', 1, $5, NOW() + INTERVAL '2 minutes', 1)`,
+      [tenantId, projectId, gatePlan, gateTask, gateWorker]
+    );
+    const gateBase = {
+      tenantId, projectId, planId: gatePlan, taskId: gateTask, workerId: gateWorker,
+      toolName: "publish_document", idempotencyKey: gateKey,
+      requestHash: "9".repeat(64), fencingToken: "1"
+    };
+    assert.equal((await store.begin(gateBase)).status, "acquired");
+    assert.equal(await store.abortBeforeExecution({
+      tenantId, projectId, toolName: gateBase.toolName, idempotencyKey: gateKey,
+      planId: gatePlan, taskId: gateTask, workerId: gateWorker, fencingToken: "1"
+    }), true);
+    const releasedGate = await admin.query(
+      `SELECT status, error_code FROM scc_side_effect_operations
+        WHERE tenant_id = $1 AND project_id = $2 AND tool_name = $3 AND idempotency_key = $4`,
+      [tenantId, projectId, gateBase.toolName, gateKey]
+    );
+    assert.equal(releasedGate.rows[0].status, "retryable");
+    assert.equal(releasedGate.rows[0].error_code, "WRITE_AUTHORIZATION_NOT_CONSUMED");
+
     const base = {
       tenantId, projectId, planId, taskId, workerId,
       toolName: "publish_invoice", idempotencyKey,

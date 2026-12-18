@@ -87,14 +87,20 @@
 - [x] Downstream idempotency contract: write adapters must pass a stable idempotency key; uncertain outcomes are quarantined rather than replayed.
 - [x] Readiness/liveness probes with bounded dependency checks and payload-free responses.
 - [x] Allowlisted secret-provider boundary with no ambient-environment fallback.
-- [x] Unit tests plus opt-in PostgreSQL RLS/fencing integration coverage.
-- [x] Audited manual reconciliation for indeterminate side effects: evidence-backed success/non-execution outcomes, operator identity, idempotent resolution IDs, RLS audit history and retry only after confirmed non-execution.\n- [ ] Provider-specific idempotency/fencing adapters and authenticated operator UI/composition-root integration.
+- [x] Unit tests plus PostgreSQL RLS/fencing integration coverage.
+- [x] Audited manual reconciliation for indeterminate side effects with evidence-backed outcomes, operator identity, RLS audit history and safe task recovery.
+- [x] Stripe API v1 reference adapter with fixed host/path, stable provider idempotency key and conservative retention guard.
+- [x] Durable approval request/decision/consumption lifecycle with separation of duties, exact payload binding, one-time use, tenant RLS and append-only audit.
+- [x] Unified write dispatch binds durable approval to the active fenced task and side-effect ledger; raw write adapters are hidden from public registry lookup and denied pre-execution claims are safely released.
+- [ ] Connect approval authorization to SCC's authenticated identity and tenant-membership service; test real revocation and role changes.
+- [ ] Add approval UX, notifications, escalation and reviewed break-glass policy.
+- [ ] Provider-specific adapters and downstream business-contract tests for each production write workflow.
 - [ ] Production secret-manager integration, credential rotation and least-privilege review.
-- [ ] Queue/worker/outbox metrics, alert thresholds, SLO baselines and incident runbooks.
+- [ ] Queue/worker/outbox metrics export, alert thresholds, SLO baselines and incident runbooks.
 - [ ] Backup/restore and disaster-recovery drills; production topology/failover validation.
 - [ ] Controlled rollout, pause/kill switch, rollback and access/retention reviews.
 
-**Exit criteria:** Approved environment-specific readiness review with measurable SLOs, verified downstream idempotency, and demonstrated recovery evidence. Repository code and ephemeral CI tests alone do not satisfy production readiness.
+**Exit criteria:** Approved environment-specific readiness review with authenticated authorization, measurable SLOs, verified downstream idempotency, and demonstrated recovery/rollback evidence. Repository code and ephemeral CI tests alone do not satisfy production readiness.
 
 ## Prioritisation rule
 

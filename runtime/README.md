@@ -15,7 +15,7 @@ npm run validate:registry
 - Anthropic Messages API adapter with normalized responses, request IDs, cancellation and explicit timeout handling.
 - SDK retries disabled at the adapter boundary so the SCC coordinator owns the bounded retry policy.
 - Typed tool registry with JSON-schema input checks and explicit per-task allowlists.
-- Write tools require approval bound to the exact tool name and input payload.
+- Write tools are dispatched only through the guarded pipeline: authenticated approval, active task lease/fencing, durable side-effect ledger and downstream idempotency.
 - Task coordinator enforces the existing token budget ledger, supports cancellation/timeouts, returns model tool calls as pending rather than silently executing them, and emits payload-free telemetry.
 - Mock-provider tests run without API credentials or paid model calls.
 
@@ -33,11 +33,30 @@ The adapter accepts an explicit model ID. It does not validate model entitlement
 
 ## Safety boundary
 
-A model tool-use block is returned as `tool_calls_pending`. It is not automatically executed. The caller must dispatch each call through the allowlisted tool registry. Write tools require an independently recorded, unexpired approval bound to the exact payload. No tool implementations or production credentials are bundled by default.
+A model tool-use block is returned as `tool_calls_pending`. It is not automatically executed. The caller must dispatch each call through dispatchToolCall. Public registry lookups expose metadata only, not raw executable adapters. Every write requires a durable side-effect store, trusted task/worker/fencing context, downstream idempotency support and an exact-payload approval. The legacy in-memory approval mode remains available only for tests/local compatibility and still cannot bypass the side-effect ledger. No tool implementations or production credentials are bundled by default.
+
+## Unified write execution (Phase 7.5)
+
+- `dispatchToolCall` is the only supported production route for registry write tools; public registry lookup returns metadata without exposing `execute`.
+- Write dispatch requires the PostgreSQL side-effect ledger, trusted tenant/project/plan/task/worker/idempotency/fencing context, a fixed target and an adapter that declares downstream idempotency.
+- The ledger claims the operation against the active task lease first. Durable approval is then consumed for the exact action, target and payload hash immediately before the provider call.
+- If approval is denied or cannot be consumed, `abortBeforeExecution` changes the unexecuted claim to retryable only while the same worker still owns the active lease. If that release cannot be proven, the operation remains blocked for reconciliation.
+- Successful duplicate operations replay from the ledger without another provider call. Unknown provider outcomes remain indeterminate and require evidence-backed reconciliation.
+
+See [Phase 7.5 unified write pipeline](../docs/PHASE_7_5_UNIFIED_WRITE_PIPELINE.md).
+
+## Production approvals
+
+- createPostgresApprovalStore provides a tenant/project-scoped durable request, independent decision, one-time consumption and append-only audit lifecycle.
+- Production write dispatch must set requireDurableApproval: true and inject an authorization callback backed by authenticated server-side identity and tenant membership.
+- The legacy in-memory approval object is retained only for compatibility/local tests and is rejected when durable approval is required.
+- Apply migration 009_durable_approvals.sql through the reviewed migration process. Grant the runtime role SELECT/INSERT/UPDATE on scc_approval_requests and SELECT/INSERT on scc_approval_events; do not grant DELETE.
+
+See docs/PHASE_7_4_DURABLE_APPROVALS.md.
 
 ## Remaining work
 
-This is a single-task execution foundation, not yet a persistent multi-agent runtime. Durable task state, production approval identity, tenant-scoped memory, queues, concurrency controls, provider/model evaluation and deployment operations remain separate milestones.
+This is a hybrid runtime foundation, not yet a complete production agent platform. Live identity-provider integration, approval UX, tenant-scoped memory operations, provider-specific adapters, monitoring export, backup/restore, disaster recovery and deployment operations remain separate milestones.
 
 ## Phase 3 memory and evaluation foundations
 
