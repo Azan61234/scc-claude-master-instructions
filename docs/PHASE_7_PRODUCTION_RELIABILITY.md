@@ -65,3 +65,23 @@ Every resolution requires a unique resolution ID, authenticated operator identit
 **Retry guarantee:** a retry is enabled only after an explicit `confirmed_not_executed` resolution. This is not exactly-once delivery; the provider-specific idempotency key remains mandatory. If provider evidence is unavailable or ambiguous, leave the operation unresolved.
 
 CI integration coverage exercises active-worker blocking, both resolution outcomes, audit idempotency/conflict, RLS isolation, atomic task/outbox recovery, replay after confirmed success, and a fresh-fence retry after confirmed non-execution.
+
+
+## Phase 7.3 — Provider-specific idempotency adapters
+
+The first concrete adapter targets Stripe API v1 POST operations. It pins requests to `https://api.stripe.com/v1`, accepts a fixed endpoint path at construction, obtains `STRIPE_SECRET_KEY` from the injected allowlisted secret provider, sends the stable `Idempotency-Key` header and does not retry internally. The adapter never logs credentials or persists raw provider response bodies.
+
+Stripe's API v1 saves the first response after endpoint execution begins (including 500 responses), rejects parameter mismatches for a reused key, and may remove keys once they are at least 24 hours old. The adapter uses a conservative 23-hour maximum age. The PostgreSQL ledger checks `created_at` before reclaiming a reconciled retryable operation; if the provider key may have expired, the claim returns `provider_key_expired` without modifying the row. A new business operation requires a new key and fresh authorization. This prevents an old key from silently becoming a new payment after provider-side retention expires.
+
+Stripe does not enforce SCC's fencing token. The task lease/fence remains enforced by the local PostgreSQL ledger; the provider-side idempotency key protects duplicate POST execution. This is explicitly not remote fencing. The adapter is an opt-in reference implementation, not a claim that every Stripe endpoint or business workflow is safe without endpoint-specific schema, approval and reconciliation design. No live Stripe account, key or network request is used in tests.
+
+
+## Phase 7.4 — Durable approval authority
+
+Migration 009_durable_approvals.sql adds a tenant/project-scoped approval request ledger and append-only event history. Requests bind immutable action, target, SHA-256 payload fingerprint, requester identity and bounded expiry. A separately authorized approver must decide; self-approval is rejected. Approved requests are consumed atomically once, immediately before write-tool execution. Replays, denials, expiry and payload/scope mismatches fail closed.
+
+createPostgresApprovalStore requires an injected authorization callback for request, decide, consume and audit-read permissions. The callback must verify authenticated server identity and tenant/project membership. Principal and scope values must come from trusted application context, never model output, queue payloads or browser fields. The legacy in-memory approval path remains for compatibility only; production dispatch must set requireDurableApproval: true.
+
+The approval request table uses RLS and constrained state transitions; the audit table is append-only. The runtime DB role requires SELECT/INSERT/UPDATE on requests and SELECT/INSERT on events, with no DELETE grant. Apply the migration only through the reviewed deployment process. The repository does not provide an identity provider, RBAC administration, approval UI or production deployment.
+
+See PHASE_7_4_DURABLE_APPROVALS.md.
