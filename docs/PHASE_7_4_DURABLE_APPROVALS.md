@@ -9,7 +9,7 @@ Move write authorization from a caller-supplied in-memory approval object to a t
 1. **Request** — persist an immutable action, fixed target, SHA-256 payload fingerprint, requester identity and bounded expiry. Raw payloads, prompts and secrets are not stored.
 2. **Decide** — an independently authorized approver approves or denies with a reason. Self-approval is always rejected. Expired requests cannot be approved.
 3. **Consume** — immediately before write-tool execution, atomically consume the approved request for the exact action, target and payload fingerprint. Consumption is one-time; replays are denied.
-4. **Audit** — append requested/approved/denied/expired/consumed events with actor identity and database timestamps. Audit rows cannot be updated or deleted by database triggers.
+4. **Inbox and audit** — expose a bounded pending-request inbox to separately authorized approvers, then append requested/approved/denied/expired/consumed events with actor identity and database timestamps. Audit rows cannot be updated or deleted by database triggers.
 
 The database uses PostgreSQL row-level security with transaction-local tenant/project scope. The runtime database role must be a non-owner, non-superuser, NOBYPASSRLS role. Grant SELECT/INSERT/UPDATE on scc_approval_requests and SELECT/INSERT on scc_approval_events; do not grant DELETE.
 
@@ -20,6 +20,7 @@ createPostgresApprovalStore requires an injected authorize callback. The callbac
 - approvals:request
 - approvals:decide
 - approvals:consume
+- approvals:inbox:read
 - approvals:audit:read
 
 The principal ID, tenant ID and project ID must originate from trusted application authentication/session context. Never accept them from model output, queue payloads or untrusted browser fields. The callback is a required integration boundary, not an identity provider; this repository does not implement login, session validation, RBAC administration or identity federation.
