@@ -92,11 +92,23 @@ BEGIN
      OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
     RAISE EXCEPTION 'approval request identity and binding fields are immutable';
   END IF;
+  IF OLD.decided_at IS NOT NULL AND NEW.decided_at IS DISTINCT FROM OLD.decided_at THEN
+    RAISE EXCEPTION 'approval decision timestamp is immutable';
+  END IF;
+  IF OLD.consumed_at IS NOT NULL AND NEW.consumed_at IS DISTINCT FROM OLD.consumed_at THEN
+    RAISE EXCEPTION 'approval consumption timestamp is immutable';
+  END IF;
   IF NEW.status IS DISTINCT FROM OLD.status AND NOT (
     (OLD.status = 'pending' AND NEW.status IN ('approved', 'denied', 'expired'))
     OR (OLD.status = 'approved' AND NEW.status IN ('consumed', 'expired'))
   ) THEN
     RAISE EXCEPTION 'invalid approval state transition';
+  END IF;
+  IF NEW.status IN ('approved', 'denied', 'expired') AND NEW.decided_at IS NULL THEN
+    RAISE EXCEPTION 'approval decision timestamp is required';
+  END IF;
+  IF NEW.status = 'consumed' AND NEW.consumed_at IS NULL THEN
+    RAISE EXCEPTION 'approval consumption timestamp is required';
   END IF;
   RETURN NEW;
 END;
