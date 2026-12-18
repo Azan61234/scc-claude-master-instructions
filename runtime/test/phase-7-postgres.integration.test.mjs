@@ -27,7 +27,8 @@ test("PostgreSQL side-effect ledger enforces tenant RLS, active fencing and idem
       "004_task_outbox.sql",
       "005_worker_fencing.sql",
       "006_durable_retries.sql",
-      "007_side_effect_idempotency.sql"
+      "007_side_effect_idempotency.sql",
+      "008_side_effect_reconciliation.sql"
     ]) {
       await admin.query(await readFile(resolve(migrationDir, name), "utf8"));
     }
@@ -41,6 +42,7 @@ test("PostgreSQL side-effect ledger enforces tenant RLS, active fencing and idem
     await admin.query("GRANT USAGE ON SCHEMA public TO scc_runtime_test");
     await admin.query("GRANT SELECT ON scc_task_runs TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_side_effect_operations TO scc_runtime_test");
+    await admin.query("GRANT SELECT, INSERT ON scc_side_effect_reconciliation_events TO scc_runtime_test");
 
     const role = await app.query("SELECT current_user, r.rolsuper, r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user");
     assert.equal(role.rows[0]?.current_user, "scc_runtime_test");
@@ -88,6 +90,78 @@ test("PostgreSQL side-effect ledger enforces tenant RLS, active fencing and idem
       requestHash: "c".repeat(64)
     });
     assert.equal(otherScope.status, "stale_fence", "another tenant cannot borrow the first tenant's task lease");
+
+    // Reconciliation must be evidence-backed, audited, tenant-scoped and unable
+    // to race an active worker. A confirmed-not-executed outcome is the only
+    // route that makes the same idempotency key eligible for a new fenced claim.
+    const recoveryKey = "recovery-" + randomUUID();
+    const recoveryBase = { ...base, idempotencyKey: recoveryKey, requestHash: "d".repeat(64) };
+    assert.equal((await store.begin(recoveryBase)).status, "acquired");
+    assert.equal(await store.markIndeterminate({
+      tenantId, projectId, toolName: recoveryBase.toolName,
+      idempotencyKey: recoveryKey, fencingToken: fence, errorCode: "UPSTREAM_TIMEOUT"
+    }), true);
+
+    const reconciliation = createPostgresSideEffectReconciliationStore({ pool: app });
+    const pending = await reconciliation.listPending({ tenantId, projectId, limit: 10 });
+    assert.equal(pending.some(item => item.idempotencyKey === recoveryKey), true);
+
+    const activeAttempt = await reconciliation.reconcile({
+      tenantId, projectId, planId, taskId, toolName: recoveryBase.toolName,
+      idempotencyKey: recoveryKey, resolutionId: "resolution-active-" + randomUUID(),
+      outcome: "confirmed_not_executed", operatorId: "operator-test",
+      reason: "Provider lookup confirms no side effect was created",
+      evidenceReference: "provider-audit-" + randomUUID()
+    });
+    assert.equal(activeAttempt.status, "active_execution");
+
+    await admin.query(
+      `UPDATE scc_task_runs SET status = 'failed', worker_lease_owner = NULL,
+         worker_lease_until = NULL, finished_at = NOW()
+       WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4`,
+      [tenantId, projectId, planId, taskId]
+    );
+    const resolutionId = "resolution-" + randomUUID();
+    const evidenceReference = "provider-audit-" + randomUUID();
+    const resolution = {
+      tenantId, projectId, planId, taskId, toolName: recoveryBase.toolName,
+      idempotencyKey: recoveryKey, resolutionId,
+      outcome: "confirmed_not_executed", operatorId: "operator-test",
+      reason: "Provider lookup confirms no side effect was created",
+      evidenceReference
+    };
+    assert.equal((await reconciliation.reconcile(resolution)).status, "reconciled_not_executed");
+    assert.equal((await reconciliation.reconcile(resolution)).status, "already_resolved");
+    assert.equal((await reconciliation.reconcile({
+      ...resolution, reason: "Different reason but same resolution identifier"
+    })).status, "resolution_id_conflict");
+    const events = await reconciliation.listEvents({
+      tenantId, projectId, toolName: recoveryBase.toolName, idempotencyKey: recoveryKey
+    });
+    assert.equal(events.length, 1);
+    assert.equal(events[0].operatorId, "operator-test");
+    assert.equal(events[0].evidenceReference, evidenceReference);
+    assert.equal((await reconciliation.listPending({ tenantId, projectId, limit: 10 }))
+      .some(item => item.idempotencyKey === recoveryKey), false);
+
+    const nextWorker = "worker-retry-" + randomUUID();
+    await admin.query(
+      `UPDATE scc_task_runs SET status = 'running', attempt = attempt + 1,
+         worker_lease_owner = $5, worker_lease_until = NOW() + INTERVAL '2 minutes',
+         fencing_token = 2, finished_at = NULL
+       WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4`,
+      [tenantId, projectId, planId, taskId, nextWorker]
+    );
+    const retryClaim = await store.begin({
+      ...recoveryBase, workerId: nextWorker, fencingToken: "2"
+    });
+    assert.equal(retryClaim.status, "acquired", "only confirmed non-execution permits a fenced retry");
+    assert.equal(await store.complete({
+      ...recoveryBase, workerId: nextWorker, fencingToken: "2", resultReference: "remote:recovered"
+    }), true);
+    assert.equal((await store.begin({
+      ...recoveryBase, workerId: nextWorker, fencingToken: "2"
+    })).status, "replayed");
   } finally {
     await app.end();
     await admin.end();
