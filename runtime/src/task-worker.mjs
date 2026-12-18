@@ -1,6 +1,10 @@
 import { classifyTaskFailure, calculateRetryDelay } from "./retry-policy.mjs";
 const REQUIRED = ["tenantId", "projectId", "planId", "taskId", "idempotencyKey"];
 
+function incrementMetric(metrics, name) {
+  try { metrics?.increment?.(name); } catch { /* observability must never change task correctness */ }
+}
+
 function validateMessage(message) {
   for (const key of REQUIRED) {
     if (typeof message?.[key] !== "string" || !message[key].trim()) {
@@ -67,7 +71,8 @@ function startLeaseHeartbeat({ taskStore, scope, workerId, fencingToken, leaseMs
 export function createTaskWorker({
   queue, taskStore, workerId, executeTask, leaseMs = 60_000,
   heartbeatIntervalMs = Math.floor(leaseMs / 3),
-  retryBaseDelayMs = 1000, retryMaxDelayMs = 300_000, retryJitterRatio = 0.2, retryRandom = Math.random
+  retryBaseDelayMs = 1000, retryMaxDelayMs = 300_000, retryJitterRatio = 0.2, retryRandom = Math.random,
+  metrics = null
 } = {}) {
   if (typeof queue?.ack !== "function") throw new TypeError("queue.ack is required");
   if (typeof taskStore?.claim !== "function" || typeof taskStore?.finish !== "function" ||
@@ -105,6 +110,7 @@ export function createTaskWorker({
         return { status: "busy_or_not_claimable", acknowledged: false };
       }
 
+      incrementMetric(metrics, "tasks_claimed");
       const fencingToken = String(claim.fencing_token);
       const controller = new AbortController();
       const forwardAbort = () => controller.abort(signal.reason ?? createAbortError());
@@ -139,7 +145,10 @@ export function createTaskWorker({
         signal?.removeEventListener("abort", forwardAbort);
       }
 
-      if (heartbeat.leaseLost) return { status: "lease_lost", acknowledged: false };
+      if (heartbeat.leaseLost) {
+        incrementMetric(metrics, "tasks_lease_lost");
+        return { status: "lease_lost", acknowledged: false };
+      }
       if (terminalStatus === "failed" && failureCategory !== "PERMANENT" && typeof taskStore.retry === "function") {
         const delayMs = calculateRetryDelay({
           attempt: Number(claim.attempt ?? 1),
@@ -155,6 +164,7 @@ export function createTaskWorker({
         });
         if (!retried) return { status: "lease_lost", acknowledged: false };
         await queue.ack(messageId);
+        incrementMetric(metrics, retried.status === "dead_lettered" ? "tasks_dead_lettered" : "tasks_retried");
         return {
           status: retried.status, acknowledged: true,
           retryScheduled: retried.status === "queued",
@@ -166,6 +176,7 @@ export function createTaskWorker({
         const dead = await taskStore.deadLetter({ ...scope, workerId, fencingToken, errorCode, failureCategory });
         if (!dead) return { status: "lease_lost", acknowledged: false };
         await queue.ack(messageId);
+        incrementMetric(metrics, "tasks_dead_lettered");
         return { status: "dead_lettered", acknowledged: true, deadLettered: true };
       }
       const finished = await taskStore.finish({
@@ -173,6 +184,8 @@ export function createTaskWorker({
       });
       if (!finished) return { status: "lease_lost", acknowledged: false };
       await queue.ack(messageId);
+      if (terminalStatus === "succeeded") incrementMetric(metrics, "tasks_succeeded");
+      if (terminalStatus === "failed") incrementMetric(metrics, "tasks_failed");
       return { status: terminalStatus, acknowledged: true, result: terminalStatus === "succeeded" ? result : undefined };
     }
   });
