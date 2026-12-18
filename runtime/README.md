@@ -87,7 +87,7 @@ See [Phase 6.4 relay and integration design](../docs/PHASE_6_4_RELAY_INTEGRATION
 - Readiness probes return dependency status and duration only; liveness remains independent.
 - Bounded-cardinality worker counters/gauges cover task outcomes, lease loss, outbox activity, dead letters and side-effect uncertainty; task IDs, tenant IDs and arbitrary labels are excluded.
 - The task worker accepts an optional metrics sink; instrumentation errors are isolated from task correctness.
-- `renderPrometheusMetrics(snapshot)` exports the fixed counter/gauge catalogue as Prometheus text exposition. It emits no dynamic labels; mount it behind an authenticated scrape endpoint in the deployment composition root.
+- `renderPrometheusMetrics(snapshot)` exports the fixed counter/gauge catalogue as Prometheus text exposition. `createPrometheusMetricsHandler` serves GET `/metrics` only and requires an injected fail-closed monitoring authorization check; it emits no dynamic labels, disables caching and returns payload-free errors. The host must wire real monitoring identity and network policy.
 - Secret access is an injected allowlisted provider boundary. Configure a production vault/cloud provider in the trusted composition root; no secret values are read from repository files or logged here.
 
 Apply migration 007 through the normal reviewed migration process and grant SELECT/INSERT/UPDATE to the dedicated runtime role. Keep RLS enabled/forced and use a non-owner, non-superuser, NOBYPASSRLS role. See [Phase 7 reliability design](../docs/PHASE_7_PRODUCTION_RELIABILITY.md).
