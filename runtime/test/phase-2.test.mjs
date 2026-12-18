@@ -128,15 +128,16 @@ test("durable approval is consumed after a fenced claim and before the provider 
   } };
   const context = { tenantId: "tenant-1", projectId: "project-1", principalId: "user-1" };
   const store = fakeSideEffectStore();
+  const begin = store.begin.bind(store);
   store.begin = async input => {
     events.push("claim");
-    return fakeSideEffectStore().begin(input);
+    return begin(input);
   };
   const result = await dispatchToolCall({ toolCall, registry, allowedTools: ["publish_document"],
     approvalRequest, approvalStore, approvalContext: context, requireDurableApproval: true,
-    sideEffectStore: fakeSideEffectStore(), executionContext: executionContext("publish-7") });
+    sideEffectStore: store, executionContext: executionContext("publish-7") });
   assert.equal(result.status, "executed");
-  assert.deepEqual(events, ["approval", "provider"]);
+  assert.deepEqual(events, ["claim", "approval", "provider"]);
 });
 
 test("completed idempotent writes replay without repeating the provider call or consuming a second approval", async () => {
