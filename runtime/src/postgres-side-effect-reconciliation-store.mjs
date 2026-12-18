@@ -104,16 +104,14 @@ export function createPostgresSideEffectReconciliationStore({ pool } = {}) {
       return scoped(pool, { tenantId, projectId }, async (client, scope) => {
         // Keep lock ordering consistent with task execution: task first, operation second.
         const task = await client.query(
-          `SELECT status, worker_lease_until
+          `SELECT status, (status = 'running' AND worker_lease_until > NOW()) AS lease_active
              FROM scc_task_runs
             WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4
             FOR UPDATE`,
           [scope.tenantId, scope.projectId, planId, taskId]
         );
         if (!task.rows[0]) return { status: "task_not_found" };
-        if (task.rows[0].status === "running" &&
-            task.rows[0].worker_lease_until &&
-            new Date(task.rows[0].worker_lease_until).getTime() > Date.now()) {
+        if (task.rows[0].lease_active) {
           return { status: "active_execution" };
         }
 
