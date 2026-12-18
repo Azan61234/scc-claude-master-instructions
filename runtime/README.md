@@ -35,9 +35,18 @@ The adapter accepts an explicit model ID. It does not validate model entitlement
 
 A model tool-use block is returned as `tool_calls_pending`. It is not automatically executed. The caller must dispatch each call through the allowlisted tool registry. Write tools require an independently recorded, unexpired approval bound to the exact payload. No tool implementations or production credentials are bundled by default.
 
+## Production approvals
+
+- createPostgresApprovalStore provides a tenant/project-scoped durable request, independent decision, one-time consumption and append-only audit lifecycle.
+- Production write dispatch must set requireDurableApproval: true and inject an authorization callback backed by authenticated server-side identity and tenant membership.
+- The legacy in-memory approval object is retained only for compatibility/local tests and is rejected when durable approval is required.
+- Apply migration 009_durable_approvals.sql through the reviewed migration process. Grant the runtime role SELECT/INSERT/UPDATE on scc_approval_requests and SELECT/INSERT on scc_approval_events; do not grant DELETE.
+
+See docs/PHASE_7_4_DURABLE_APPROVALS.md.
+
 ## Remaining work
 
-This is a single-task execution foundation, not yet a persistent multi-agent runtime. Durable task state, production approval identity, tenant-scoped memory, queues, concurrency controls, provider/model evaluation and deployment operations remain separate milestones.
+This is a hybrid runtime foundation, not yet a complete production agent platform. Live identity-provider integration, approval UX, tenant-scoped memory operations, provider-specific adapters, monitoring export, backup/restore, disaster recovery and deployment operations remain separate milestones.
 
 ## Phase 3 memory and evaluation foundations
 
