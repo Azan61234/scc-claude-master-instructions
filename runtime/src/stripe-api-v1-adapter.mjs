@@ -50,7 +50,8 @@ export function createStripeApiV1WriteAdapter({
   secretProvider,
   endpoint,
   fetchImpl = globalThis.fetch,
-  timeoutMs = 15_000
+  timeoutMs = 15_000,
+  inputSchema = { type: "object" }
 } = {}) {
   if (!secretProvider || typeof secretProvider.getRequired !== "function") {
     throw new TypeError("An allowlisted secretProvider is required");
@@ -66,6 +67,7 @@ export function createStripeApiV1WriteAdapter({
   return Object.freeze({
     name: "stripe_" + endpoint.slice(1).replaceAll("/", "_"),
     description: "Create or update a Stripe API v1 resource with a stable idempotency key",
+    inputSchema,
     effect: "write",
     supportsIdempotency: true,
     supportsFencing: false,
