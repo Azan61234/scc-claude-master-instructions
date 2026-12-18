@@ -41,7 +41,7 @@
 - [x] Deterministic evaluation runner with versioned suites, assertions and bounded execution.
 - [x] PostgreSQL reference migration and production-adapter security requirements.
 - [x] Add an authenticated memory-service wrapper that derives tenant/project scope from trusted server-side identity context and checks live `memory:read` / `memory:write` permissions on every operation.
-- [ ] Integration-test the production PostgreSQL memory adapter with authenticated tenant context and row-level security.
+- [x] Integration-test the PostgreSQL memory adapter with authenticated tenant/project scope, RLS under a non-owner non-superuser `NOBYPASSRLS` role, cross-scope isolation, live permission removal and session revocation.
 - [ ] Add retention/deletion, encryption, backup/restore and audit workflows.
 - [ ] Add human-reviewed golden datasets, model-specific graders and cost-per-success reporting.
 
