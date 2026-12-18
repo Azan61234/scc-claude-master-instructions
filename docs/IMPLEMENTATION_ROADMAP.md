@@ -97,7 +97,8 @@
 - [ ] Add approval UX, notifications, escalation and reviewed break-glass policy.
 - [ ] Provider-specific adapters and downstream business-contract tests for each production write workflow.
 - [ ] Production secret-manager integration, credential rotation and least-privilege review.
-- [ ] Queue/worker/outbox metrics export, alert thresholds, SLO baselines and incident runbooks.
+- [x] Bounded-cardinality Prometheus text exporter for the fixed runtime counters/gauges; no dynamic labels or tenant/task identifiers.
+- [ ] Authenticated scrape endpoint, alert thresholds, measured SLO baselines and incident runbooks.
 - [ ] Backup/restore and disaster-recovery drills; production topology/failover validation.
 - [ ] Controlled rollout, pause/kill switch, rollback and access/retention reviews.
 
