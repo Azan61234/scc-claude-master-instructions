@@ -63,6 +63,7 @@ This is a hybrid runtime foundation, not yet a complete production agent platfor
 - Storage-adapter memory service with tenant/project scope, provenance, bounded expiry, conflict visibility and append-only revisions.
 - Test-only in-memory adapter; it is not durable and must not be used for production.
 - `createAuthenticatedMemoryService` injects tenant/project scope from trusted server-side identity context and revalidates `memory:read` / `memory:write` permissions on each call; untrusted caller scope fields are overwritten.
+- The opt-in PostgreSQL memory integration test verifies RLS isolation with the non-owner `NOBYPASSRLS` runtime role, live permission changes and session revocation.
 - PostgreSQL reference schema at `migrations/001_project_memory.sql`; migrations are not run automatically.
 - Deterministic evaluation runner with bounded suites and status/field/text assertions.
 - Tests run without API credentials, network, database or paid model calls.
