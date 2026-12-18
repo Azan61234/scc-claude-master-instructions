@@ -1,3 +1,4 @@
+import { classifyTaskFailure, calculateRetryDelay } from "./retry-policy.mjs";
 const REQUIRED = ["tenantId", "projectId", "planId", "taskId", "idempotencyKey"];
 
 function validateMessage(message) {
@@ -65,7 +66,8 @@ function startLeaseHeartbeat({ taskStore, scope, workerId, fencingToken, leaseMs
  */
 export function createTaskWorker({
   queue, taskStore, workerId, executeTask, leaseMs = 60_000,
-  heartbeatIntervalMs = Math.floor(leaseMs / 3)
+  heartbeatIntervalMs = Math.floor(leaseMs / 3),
+  retryBaseDelayMs = 1000, retryMaxDelayMs = 300_000, retryJitterRatio = 0.2, retryRandom = Math.random
 } = {}) {
   if (typeof queue?.ack !== "function") throw new TypeError("queue.ack is required");
   if (typeof taskStore?.claim !== "function" || typeof taskStore?.finish !== "function" ||
@@ -96,7 +98,7 @@ export function createTaskWorker({
       const claim = await taskStore.claim({ ...scope, workerId, leaseMs });
       if (!claim) {
         const existing = await taskStore.get(scope);
-        if (existing && ["succeeded", "failed", "cancelled"].includes(existing.status)) {
+        if (existing && ["succeeded", "failed", "cancelled", "dead_lettered"].includes(existing.status)) {
           await queue.ack(messageId);
           return { status: "duplicate_terminal", acknowledged: true };
         }
@@ -115,6 +117,7 @@ export function createTaskWorker({
       });
       let terminalStatus = "succeeded";
       let errorCode = null;
+      let failureCategory = null;
       let result;
       try {
         result = await executeTask(Object.freeze({
@@ -129,12 +132,41 @@ export function createTaskWorker({
       } catch (error) {
         terminalStatus = signal?.aborted || controller.signal.aborted ? "cancelled" : "failed";
         errorCode = typeof error?.code === "string" ? error.code.slice(0, 100) : "TASK_EXECUTION_FAILED";
+        failureCategory = classifyTaskFailure(error);
       } finally {
         await heartbeat.stop();
         signal?.removeEventListener("abort", forwardAbort);
       }
 
       if (heartbeat.leaseLost) return { status: "lease_lost", acknowledged: false };
+      if (terminalStatus === "failed" && failureCategory !== "PERMANENT" && typeof taskStore.retry === "function") {
+        const delayMs = calculateRetryDelay({
+          attempt: Number(claim.attempt ?? 1),
+          baseDelayMs: retryBaseDelayMs,
+          maxDelayMs: retryMaxDelayMs,
+          jitterRatio: retryJitterRatio,
+          random: retryRandom
+        });
+        const retried = await taskStore.retry({
+          ...scope, workerId, fencingToken,
+          idempotencyKey: message.idempotencyKey,
+          failureCategory, errorCode, delayMs
+        });
+        if (!retried) return { status: "lease_lost", acknowledged: false };
+        await queue.ack(messageId);
+        return {
+          status: retried.status, acknowledged: true,
+          retryScheduled: retried.status === "queued",
+          deadLettered: retried.status === "dead_lettered",
+          nextAttemptAt: retried.nextAttemptAt
+        };
+      }
+      if (terminalStatus === "failed" && failureCategory === "PERMANENT" && typeof taskStore.deadLetter === "function") {
+        const dead = await taskStore.deadLetter({ ...scope, workerId, fencingToken, errorCode, failureCategory });
+        if (!dead) return { status: "lease_lost", acknowledged: false };
+        await queue.ack(messageId);
+        return { status: "dead_lettered", acknowledged: true, deadLettered: true };
+      }
       const finished = await taskStore.finish({
         ...scope, workerId, fencingToken, status: terminalStatus, errorCode
       });
