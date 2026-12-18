@@ -9,6 +9,7 @@
 - Unknown remote outcomes are quarantined and never automatically replayed.
 - Readiness/liveness probes with bounded dependency checks and payload-free output.
 - Bounded-cardinality task/worker/outbox counters and gauges with an optional task-worker metrics sink.
+- Prometheus text exposition for the fixed metric catalogue; no dynamic labels, tenant IDs, task IDs or arbitrary metric names. The HTTP scrape endpoint and authentication remain deployment responsibilities.
 - An allowlisted secret-provider boundary; concrete vault/cloud integrations remain deployment adapters.
 - Unit tests and an opt-in PostgreSQL RLS/fencing integration test using the dedicated non-owner runtime role.
 
