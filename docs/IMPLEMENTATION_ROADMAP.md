@@ -71,7 +71,7 @@
 - [x] Worker coordinator persists terminal state before acknowledging queue messages.
 - [ ] Production relay scheduler.
 - [x] Automated PostgreSQL lease heartbeat renewal with cancellation on lease loss.
-- [ ] Retry/backoff, dead-letter policy, downstream idempotency and crash-injection tests.
+- [x] PostgreSQL-authoritative retry metadata, bounded exponential backoff with injectable jitter, and durable retry outbox events.\n- [x] Permanent failures and exhausted retry attempts enter a durable dead-letter terminal state.\n- [x] Outbox relay eligibility respects PostgreSQL `next_attempt_at`; Redis remains transport only.\n- [ ] Downstream idempotency contracts and crash-injection tests.
 - [ ] Real Redis/PostgreSQL integration tests with concurrent workers and RLS-enabled non-owner roles.
 
 **Exit criteria:** Demonstrated at-least-once delivery, safe duplicate handling, stale-worker rejection and recovery under injected crashes.
