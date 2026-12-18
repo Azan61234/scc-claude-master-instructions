@@ -88,7 +88,7 @@
 - [x] Readiness/liveness probes with bounded dependency checks and payload-free responses.
 - [x] Allowlisted secret-provider boundary with no ambient-environment fallback.
 - [x] Unit tests plus opt-in PostgreSQL RLS/fencing integration coverage.
-- [ ] Provider-specific idempotency/fencing adapters and manual reconciliation workflows.
+- [x] Audited manual reconciliation for indeterminate side effects: evidence-backed success/non-execution outcomes, operator identity, idempotent resolution IDs, RLS audit history and retry only after confirmed non-execution.\n- [ ] Provider-specific idempotency/fencing adapters and authenticated operator UI/composition-root integration.
 - [ ] Production secret-manager integration, credential rotation and least-privilege review.
 - [ ] Queue/worker/outbox metrics, alert thresholds, SLO baselines and incident runbooks.
 - [ ] Backup/restore and disaster-recovery drills; production topology/failover validation.
