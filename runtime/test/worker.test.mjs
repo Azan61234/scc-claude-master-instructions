@@ -106,7 +106,9 @@ test("worker cancels execution and refuses completion when heartbeat loses the l
       signal.addEventListener("abort", () => reject(signal.reason), { once: true });
     })
   });
+  const abortGuard = setTimeout(() => {}, 1000);
   const result = await worker.handle({ messageId: "1-0", message });
+  clearTimeout(abortGuard);
   assert.equal(result.status, "lease_lost");
   assert.equal(finishCalls, 0);
   assert.equal(ackCalls, 0);
