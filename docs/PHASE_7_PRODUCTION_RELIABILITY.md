@@ -48,3 +48,20 @@ No numeric SLO, alert threshold or recovery objective is asserted here because p
 ## Verification boundary
 
 Unit tests use deterministic fakes. The PostgreSQL integration test is skipped unless isolated database URLs are configured. CI does not validate production secrets, network policy, backup/restore, failover, throughput, provider idempotency or deployment procedures. Production readiness still requires a reviewed environment-specific exercise.
+
+## Phase 7.2 — Audited side-effect reconciliation
+
+Migration `008_side_effect_reconciliation.sql` adds a tenant/project-scoped append-only resolution event ledger. The reconciliation store exposes bounded pending-operation listing, audit-history lookup and explicit resolution.
+
+Only two outcomes are accepted:
+
+- `confirmed_succeeded`: provider evidence confirms the external action happened. The operation becomes `succeeded`, and future attempts replay the recorded result reference rather than executing again.
+- `confirmed_not_executed`: provider evidence confirms no external action happened. The operation becomes `retryable`; a later worker must first hold a fresh active task lease and fencing token before the existing idempotency key can be acquired again.
+
+Every resolution requires a unique resolution ID, authenticated operator identity, reason and provider evidence reference. Repeating an identical resolution ID and payload is idempotent; reusing it with different details is rejected. Events are retained in a separate RLS-protected audit table. The store refuses to reconcile while the task still has an active worker lease, locks the task before the side-effect row to preserve execution lock order, and uses PostgreSQL's clock for lease decisions.
+
+**Security boundary:** the composition root must derive tenant/project scope and operator identity from authenticated application context. Never accept them from model output, a task payload or an untrusted browser field. The evidence reference is an identifier, not proof by itself; an authorized human must inspect the provider's authoritative records before resolving. The module does not call providers or independently verify evidence.
+
+**Retry guarantee:** a retry is enabled only after an explicit `confirmed_not_executed` resolution. This is not exactly-once delivery; the provider-specific idempotency key remains mandatory. If provider evidence is unavailable or ambiguous, leave the operation unresolved.
+
+CI integration coverage exercises active-worker blocking, both resolution outcomes, audit idempotency/conflict, RLS isolation, and a fresh-fence retry after confirmed non-execution.
