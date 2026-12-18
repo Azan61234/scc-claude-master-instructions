@@ -121,7 +121,8 @@ export function createPostgresSideEffectReconciliationStore({ pool } = {}) {
 
         // Keep lock ordering consistent with task execution: task first, operation second.
         const task = await client.query(
-          `SELECT status, (status = 'running' AND worker_lease_until > NOW()) AS lease_active
+          `SELECT status, specialist_id,
+                    (status = 'running' AND worker_lease_until > NOW()) AS lease_active
              FROM scc_task_runs
             WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4
             FOR UPDATE`,
@@ -152,6 +153,47 @@ export function createPostgresSideEffectReconciliationStore({ pool } = {}) {
         if (!row) return { status: "operation_not_found" };
         if (row.plan_id !== planId || row.task_id !== taskId) return { status: "task_mismatch" };
         if (!["started", "indeterminate"].includes(row.status)) return { status: "not_reconcilable" };
+
+        if (outcome === "confirmed_not_executed") {
+          if (task.rows[0].status === "succeeded") return { status: "task_already_succeeded" };
+          if (task.rows[0].status === "dead_lettered") return { status: "task_dead_lettered" };
+          if (!["queued", "running", "failed", "cancelled"].includes(task.rows[0].status)) {
+            return { status: "task_state_not_recoverable" };
+          }
+          const requeued = await client.query(
+            `UPDATE scc_task_runs
+                SET status = 'queued', error_code = NULL, next_attempt_at = NULL,
+                    failure_category = NULL, dead_lettered_at = NULL, finished_at = NULL,
+                    worker_lease_owner = NULL, worker_lease_until = NULL, updated_at = NOW()
+              WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4
+                AND (status IN ('queued', 'failed', 'cancelled') OR
+                     (status = 'running' AND (worker_lease_until IS NULL OR worker_lease_until <= NOW())))
+              RETURNING task_id`,
+            [scope.tenantId, scope.projectId, planId, taskId]
+          );
+          if (requeued.rowCount !== 1) return { status: "task_state_changed" };
+
+          const dispatchKey = "side-effect-reconcile:" + resolutionId;
+          const dispatch = await client.query(
+            `INSERT INTO scc_task_outbox
+               (tenant_id, project_id, idempotency_key, plan_id, task_id, status)
+             VALUES ($1, $2, $3, $4, $5, 'pending')
+             ON CONFLICT (tenant_id, project_id, idempotency_key) DO NOTHING
+             RETURNING id`,
+            [scope.tenantId, scope.projectId, dispatchKey, planId, taskId]
+          );
+          if (dispatch.rowCount !== 1) {
+            const existingDispatch = await client.query(
+              `SELECT plan_id, task_id FROM scc_task_outbox
+                WHERE tenant_id = $1 AND project_id = $2 AND idempotency_key = $3`,
+              [scope.tenantId, scope.projectId, dispatchKey]
+            );
+            if (existingDispatch.rows[0]?.plan_id !== planId ||
+                existingDispatch.rows[0]?.task_id !== taskId) {
+              throw new Error("Reconciliation dispatch idempotency conflict");
+            }
+          }
+        }
 
         const nextStatus = outcome === "confirmed_succeeded" ? "succeeded" : "retryable";
         const update = await client.query(
