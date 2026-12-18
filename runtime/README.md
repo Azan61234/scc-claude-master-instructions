@@ -15,7 +15,7 @@ npm run validate:registry
 - Anthropic Messages API adapter with normalized responses, request IDs, cancellation and explicit timeout handling.
 - SDK retries disabled at the adapter boundary so the SCC coordinator owns the bounded retry policy.
 - Typed tool registry with JSON-schema input checks and explicit per-task allowlists.
-- Write tools require approval bound to the exact tool name and input payload.
+- Write tools are dispatched only through the guarded pipeline: authenticated approval, active task lease/fencing, durable side-effect ledger and downstream idempotency.
 - Task coordinator enforces the existing token budget ledger, supports cancellation/timeouts, returns model tool calls as pending rather than silently executing them, and emits payload-free telemetry.
 - Mock-provider tests run without API credentials or paid model calls.
 
@@ -33,11 +33,30 @@ The adapter accepts an explicit model ID. It does not validate model entitlement
 
 ## Safety boundary
 
-A model tool-use block is returned as `tool_calls_pending`. It is not automatically executed. The caller must dispatch each call through the allowlisted tool registry. Write tools require an independently recorded, unexpired approval bound to the exact payload. No tool implementations or production credentials are bundled by default.
+A model tool-use block is returned as `tool_calls_pending`. It is not automatically executed. The caller must dispatch each call through dispatchToolCall. Public registry lookups expose metadata only, not raw executable adapters. Every write requires a durable side-effect store, trusted task/worker/fencing context, downstream idempotency support and an exact-payload approval. The legacy in-memory approval mode remains available only for tests/local compatibility and still cannot bypass the side-effect ledger. No tool implementations or production credentials are bundled by default.
+
+## Unified write execution (Phase 7.5)
+
+- `dispatchToolCall` is the only supported production route for registry write tools; public registry lookup returns metadata without exposing `execute`.
+- Write dispatch requires the PostgreSQL side-effect ledger, trusted tenant/project/plan/task/worker/idempotency/fencing context, a fixed target and an adapter that declares downstream idempotency.
+- The ledger claims the operation against the active task lease first. Durable approval is then consumed for the exact action, target and payload hash immediately before the provider call.
+- If approval is denied or cannot be consumed, `abortBeforeExecution` changes the unexecuted claim to retryable only while the same worker still owns the active lease. If that release cannot be proven, the operation remains blocked for reconciliation.
+- Successful duplicate operations replay from the ledger without another provider call. Unknown provider outcomes remain indeterminate and require evidence-backed reconciliation.
+
+See [Phase 7.5 unified write pipeline](../docs/PHASE_7_5_UNIFIED_WRITE_PIPELINE.md).
+
+## Production approvals
+
+- createPostgresApprovalStore provides a tenant/project-scoped durable request, independent decision, one-time consumption and append-only audit lifecycle.
+- Production write dispatch must set requireDurableApproval: true and inject an authorization callback backed by authenticated server-side identity and tenant membership.
+- The legacy in-memory approval object is retained only for compatibility/local tests and is rejected when durable approval is required.
+- Apply migration 009_durable_approvals.sql through the reviewed migration process. Grant the runtime role SELECT/INSERT/UPDATE on scc_approval_requests and SELECT/INSERT on scc_approval_events; do not grant DELETE.
+
+See docs/PHASE_7_4_DURABLE_APPROVALS.md.
 
 ## Remaining work
 
-This is a single-task execution foundation, not yet a persistent multi-agent runtime. Durable task state, production approval identity, tenant-scoped memory, queues, concurrency controls, provider/model evaluation and deployment operations remain separate milestones.
+This is a hybrid runtime foundation, not yet a complete production agent platform. Live identity-provider integration, approval UX, tenant-scoped memory operations, provider-specific adapters, monitoring export, backup/restore, disaster recovery and deployment operations remain separate milestones.
 
 ## Phase 3 memory and evaluation foundations
 
@@ -74,4 +93,24 @@ Apply migration 007 through the normal reviewed migration process and grant SELE
 
 Run unit tests with `npm test`. The PostgreSQL side-effect integration test runs only when SCC_PG_ADMIN_URL and SCC_PG_APP_URL point to the disposable scc_test database. It does not target production.
 
-**Not production-ready yet:** provider-specific idempotency adapters, reconciliation tooling, actual secret-manager integrations, measured SLOs/alerts, backup-restore drills and production failover validation remain open.
+**Not production-ready yet:** provider-specific idempotency adapters, authenticated operator UI/composition-root integration, actual secret-manager integrations, measured SLOs/alerts, backup-restore drills and production failover validation remain open.
+
+
+## Side-effect reconciliation (Phase 7.2)
+
+Apply migrations in order through `008_side_effect_reconciliation.sql`. Grant the dedicated runtime role SELECT/INSERT on `scc_side_effect_reconciliation_events` while retaining its existing task and side-effect ledger privileges. The role must remain non-owner, non-superuser and NOBYPASSRLS.
+
+Use `createPostgresSideEffectReconciliationStore({ pool })` from the authenticated application composition root. `listPending` returns a bounded page of started/indeterminate operations; `listEvents` returns the audit trail for one operation; `reconcile` accepts only `confirmed_succeeded` or `confirmed_not_executed`. Tenant/project scope and operator ID must come from authenticated server-side context, never model output or browser-supplied identity. Require a human to verify provider evidence before calling `reconcile`.
+
+A confirmed success becomes terminal and atomically requeues an eligible non-terminal task so it can resume using the saved provider reference. Confirmed non-execution becomes retryable and atomically requeues the task plus its durable outbox dispatch; a new worker must hold a fresh active task lease/fencing token before it can acquire the existing idempotency key. Active task leases block reconciliation. Dead-lettered and already-succeeded tasks are not automatically revived. Ambiguous outcomes stay quarantined. This is an operator workflow primitive, not a provider integration or exactly-once guarantee.
+
+
+## Provider-specific idempotency adapters (Phase 7.3)
+
+The first concrete provider adapter is Stripe API v1. `createStripeApiV1WriteAdapter` uses a fixed Stripe HTTPS host and configured endpoint path, obtains `STRIPE_SECRET_KEY` only through the injected allowlisted secret provider, sends POST form parameters with the stable `Idempotency-Key`, and performs no internal retries. It returns only a bounded provider reference, object/status and request ID; provider error bodies and credentials are not logged or persisted.
+
+Stripe API v1 stores the first response after endpoint execution begins, including 500 responses, compares parameters for key reuse, and may prune keys after they are at least 24 hours old. The adapter therefore declares a conservative 23-hour retry window. The PostgreSQL side-effect store checks the original operation `created_at` before reclaiming a reconciled `retryable` operation; expired provider keys return `provider_key_expired` without changing the ledger row or making a network call. Start a genuinely new business operation with a fresh key and approval instead of recycling an expired key.
+
+Stripe does not consume SCC fencing tokens. SCC still validates the active task lease and fencing token locally before beginning the operation, while Stripe's idempotency key is the provider-side duplicate barrier. This is not remote fencing and does not make all Stripe endpoints automatically safe: configure one fixed endpoint per adapter, validate its input schema, and use only the documented Stripe API v1 contract. The adapter is opt-in; no Stripe credentials or live API calls are included in CI.
+
+Tests use an injected fake fetch implementation and cover host/method/header pinning, nested form encoding, safe error handling, no internal retries, invalid inputs, wrapper policy propagation and PostgreSQL retention-expiry blocking. See [Phase 7 provider adapter design](../docs/PHASE_7_3_PROVIDER_IDEMPOTENCY.md).
