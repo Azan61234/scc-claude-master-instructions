@@ -52,8 +52,8 @@ test("PostgreSQL durable approvals enforce RLS, separation of duties, one-time u
     ]);
     const store = createPostgresApprovalStore({
       pool: app,
-      authorize: async ({ principalId, permission, tenantId: scopeTenant }) =>
-        scopeTenant === tenantId && decisions.get(principalId)?.has(permission) === true
+      authorize: async ({ principalId, permission }) =>
+        decisions.get(principalId)?.has(permission) === true
     });
     const expiresAt = Date.now() + 5 * 60_000;
     const request = {
