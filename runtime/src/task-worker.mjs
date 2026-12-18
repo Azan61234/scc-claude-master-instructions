@@ -135,6 +135,12 @@ export function createTaskWorker({
       }
 
       if (heartbeat.leaseLost) return { status: "lease_lost", acknowledged: false };
+      if (terminalStatus === "failed" && failureCategory === "PERMANENT" && typeof taskStore.deadLetter === "function") {
+        const dead = await taskStore.deadLetter({ ...scope, workerId, fencingToken, errorCode, failureCategory });
+        if (!dead) return { status: "lease_lost", acknowledged: false };
+        await queue.ack(messageId);
+        return { status: "dead_lettered", acknowledged: true, deadLettered: true };
+      }
       const finished = await taskStore.finish({
         ...scope, workerId, fencingToken, status: terminalStatus, errorCode
       });
