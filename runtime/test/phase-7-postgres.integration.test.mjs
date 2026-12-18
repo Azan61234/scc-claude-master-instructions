@@ -214,7 +214,31 @@ test("PostgreSQL side-effect ledger enforces tenant RLS, active fencing and idem
       evidenceReference: "provider-document-" + randomUUID()
     });
     assert.equal(successResolution.status, "reconciled_succeeded");
-    assert.equal((await store.begin(successBase)).status, "replayed",
+    const successTaskState = await admin.query(
+      `SELECT status FROM scc_task_runs
+        WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4`,
+      [tenantId, projectId, successPlan, successTask]
+    );
+    assert.equal(successTaskState.rows[0].status, "queued",
+      "confirmed success must resume a non-terminal task so it can consume the saved result");
+    const successDispatch = await admin.query(
+      `SELECT id FROM scc_task_outbox
+        WHERE tenant_id = $1 AND project_id = $2 AND idempotency_key = $3`,
+      [tenantId, projectId, "side-effect-reconcile:" + successResolutionId]
+    );
+    assert.equal(successDispatch.rows.length, 1);
+
+    const successRetryWorker = "worker-success-retry-" + randomUUID();
+    await admin.query(
+      `UPDATE scc_task_runs SET status = 'running', attempt = attempt + 1,
+         worker_lease_owner = $5, worker_lease_until = NOW() + INTERVAL '2 minutes',
+         fencing_token = 2, finished_at = NULL
+       WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4`,
+      [tenantId, projectId, successPlan, successTask, successRetryWorker]
+    );
+    assert.equal((await store.begin({
+      ...successBase, workerId: successRetryWorker, fencingToken: "2"
+    })).status, "replayed",
       "confirmed success must never trigger another downstream execution");
     assert.equal((await reconciliation.listEvents({
       tenantId: "other-tenant", projectId, toolName: successBase.toolName, idempotencyKey: successKey
