@@ -69,7 +69,8 @@
 - [x] Redis Streams transport with consumer groups, acknowledgements and pending-message recovery.
 - [x] PostgreSQL worker claims with expiring leases and fencing tokens.
 - [x] Worker coordinator persists terminal state before acknowledging queue messages.
-- [ ] Production relay scheduler and automated heartbeat renewal.\n- [x] Adapter-neutral bounded worker process loop with pending recovery and graceful shutdown.
+- [ ] Production relay scheduler.
+- [x] Automated PostgreSQL lease heartbeat renewal with cancellation on lease loss.
 - [ ] Retry/backoff, dead-letter policy, downstream idempotency and crash-injection tests.
 - [ ] Real Redis/PostgreSQL integration tests with concurrent workers and RLS-enabled non-owner roles.
 
