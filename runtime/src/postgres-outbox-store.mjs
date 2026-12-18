@@ -69,11 +69,16 @@ export function createPostgresOutboxStore({ pool } = {}) {
       return scoped(pool, { tenantId, projectId }, async (client, scope) => {
         const result = await client.query(
           `WITH candidates AS (
-             SELECT id FROM scc_task_outbox
-              WHERE tenant_id = $1 AND project_id = $2
-                AND published_at IS NULL
-                AND (locked_until IS NULL OR locked_until < NOW())
-              ORDER BY created_at
+             SELECT outbox.id FROM scc_task_outbox AS outbox
+              JOIN scc_task_runs AS task
+                ON task.tenant_id = outbox.tenant_id AND task.project_id = outbox.project_id
+               AND task.plan_id = outbox.plan_id AND task.task_id = outbox.task_id
+              WHERE outbox.tenant_id = $1 AND outbox.project_id = $2
+                AND outbox.published_at IS NULL
+                AND task.status = 'queued'
+                AND (task.next_attempt_at IS NULL OR task.next_attempt_at <= NOW())
+                AND (outbox.locked_until IS NULL OR outbox.locked_until < NOW())
+              ORDER BY outbox.created_at
               LIMIT $3
               FOR UPDATE SKIP LOCKED
            )
