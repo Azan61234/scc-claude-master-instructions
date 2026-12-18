@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { executeIdempotentSideEffect, hashSideEffectPayload } from "../src/idempotent-side-effect.mjs";
 import { createRuntimeHealth } from "../src/runtime-health.mjs";
 import { createSecretProvider } from "../src/secret-provider.mjs";
+import { createRuntimeMetrics } from "../src/runtime-metrics.mjs";
 
 function fakeStore() {
   const rows = new Map();
@@ -128,4 +129,17 @@ test("secret provider enforces allowlist and never falls back to ambient environ
   assert.equal(await secrets.getRequired("ANTHROPIC_API_KEY"), "secret-value");
   await assert.rejects(() => secrets.getRequired("DATABASE_URL"), /allowlisted/);
   assert.deepEqual(calls, ["ANTHROPIC_API_KEY"]);
+});
+
+test("runtime metrics enforce a bounded allowlist with no arbitrary labels", () => {
+  const metrics = createRuntimeMetrics({ clock: () => 123 });
+  metrics.increment("tasks_retried", 2);
+  metrics.setGauge("pending_outbox", 4);
+  const snapshot = metrics.snapshot();
+  assert.equal(snapshot.timestamp, 123);
+  assert.equal(snapshot.counters.tasks_retried, 2);
+  assert.equal(snapshot.gauges.pending_outbox, 4);
+  assert.throws(() => metrics.increment("tenant_customer_123"), /Unsupported counter/);
+  assert.throws(() => metrics.setGauge("tenant_customer_123", 1), /Unsupported gauge/);
+  assert.throws(() => metrics.increment("tasks_failed", -1), /non-negative/);
 });
