@@ -66,6 +66,8 @@ See [Phase 6.4 relay and integration design](../docs/PHASE_6_4_RELAY_INTEGRATION
 - A repeated key with a different payload is rejected. Completed operations are replay-safe. An operation left started or marked indeterminate after an uncertain remote outcome is blocked for reconciliation; it is never automatically re-executed.
 - The ledger stores a SHA-256 request fingerprint and optional bounded remote reference, not prompts or raw outputs.
 - Readiness probes return dependency status and duration only; liveness remains independent.
+- Bounded-cardinality worker counters/gauges cover task outcomes, lease loss, outbox activity, dead letters and side-effect uncertainty; task IDs, tenant IDs and arbitrary labels are excluded.
+- The task worker accepts an optional metrics sink; instrumentation errors are isolated from task correctness.
 - Secret access is an injected allowlisted provider boundary. Configure a production vault/cloud provider in the trusted composition root; no secret values are read from repository files or logged here.
 
 Apply migration 007 through the normal reviewed migration process and grant SELECT/INSERT/UPDATE to the dedicated runtime role. Keep RLS enabled/forced and use a non-owner, non-superuser, NOBYPASSRLS role. See [Phase 7 reliability design](../docs/PHASE_7_PRODUCTION_RELIABILITY.md).
