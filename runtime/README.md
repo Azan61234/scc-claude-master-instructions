@@ -49,3 +49,14 @@ This is a single-task execution foundation, not yet a persistent multi-agent run
 - Tests run without API credentials, network, database or paid model calls.
 
 See [Phase 3 design and production gaps](../docs/PHASE_3_MEMORY_AND_EVALUATION.md). A production PostgreSQL adapter, authenticated tenant context, row-level security, retention, encryption and integration tests are still required.
+
+
+## Phase 6 distributed workers and relay
+
+- PostgreSQL is the source of truth for task state, outbox claims, leases and fencing tokens; Redis Streams is transport only.
+- Outbox relay publication is at-least-once. A crash after Redis publish but before PostgreSQL mark-published can produce a duplicate; consumers must claim through the fenced task ledger and side-effect adapters must enforce idempotency.
+- `createOutboxRelaySupervisor` runs bounded polling cycles over scopes supplied by trusted application context and supports AbortSignal shutdown.
+- The infrastructure integration test applies migrations 003–006 to an ephemeral PostgreSQL service, connects through a non-owner `NOBYPASSRLS` role, verifies concurrent claims and simulates the publish-before-mark crash window against Redis Streams.
+- CI installs `pg` and `redis` only for this integration job. Local tests skip the infrastructure suite unless all three `SCC_PG_ADMIN_URL`, `SCC_PG_APP_URL` and `SCC_REDIS_URL` variables are set.
+
+See [Phase 6.4 relay and integration design](../docs/PHASE_6_4_RELAY_INTEGRATION.md). This does not establish exactly-once delivery or production readiness.
