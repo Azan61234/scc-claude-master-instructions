@@ -65,3 +65,26 @@ test("relay supervisor validates scope contracts and prevents overlapping runs",
   release();
   await first;
 });
+
+test("relay supervisor caps tenant scopes processed in one cycle", async () => {
+  const calls = [];
+  const errors = [];
+  const controller = new AbortController();
+  const relay = createOutboxRelaySupervisor({
+    getScopes: async () => [
+      { tenantId: "tenant-a", projectId: "project-a" },
+      { tenantId: "tenant-b", projectId: "project-b" }
+    ],
+    dispatch: async args => {
+      calls.push(args.tenantId);
+      controller.abort();
+      return { claimed: 0, published: 0, failed: 0 };
+    },
+    onError: async (_error, stage) => errors.push(stage),
+    maxScopesPerCycle: 1,
+    intervalMs: 50
+  });
+  await relay.run({ signal: controller.signal });
+  assert.deepEqual(calls, ["tenant-a"]);
+  assert.deepEqual(errors, ["scope-cap"]);
+});
