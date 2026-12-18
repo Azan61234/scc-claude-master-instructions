@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createPostgresApprovalStore } from "../src/postgres-approval-store.mjs";
+import { createPostgresSideEffectStore } from "../src/postgres-side-effect-store.mjs";
 import { payloadHash } from "../src/approval.mjs";
 import { createToolRegistry, dispatchToolCall } from "../src/tool-registry.mjs";
 import { getIntegrationTestConfig } from "./integration-test-config.mjs";
@@ -36,6 +37,8 @@ test("PostgreSQL durable approvals enforce RLS, separation of duties, one-time u
     END $$`);
     await admin.query("ALTER ROLE scc_runtime_test PASSWORD 'scc_runtime_test' NOSUPERUSER NOBYPASSRLS");
     await admin.query("GRANT USAGE ON SCHEMA public TO scc_runtime_test");
+    await admin.query("GRANT SELECT, UPDATE ON scc_task_runs TO scc_runtime_test");
+    await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_side_effect_operations TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_approval_requests TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT ON scc_approval_events TO scc_runtime_test");
     const role = await app.query("SELECT current_user, r.rolsuper, r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user");
@@ -122,19 +125,35 @@ test("PostgreSQL durable approvals enforce RLS, separation of duties, one-time u
       name: "publish_document", description: "Publish one approved document",
       inputSchema: { type: "object", properties: { documentId: { type: "string" } },
         required: ["documentId"], additionalProperties: false },
-      effect: "write", target: "workspace:docs",
-      execute: async () => { dispatchCalls += 1; return "published"; }
+      effect: "write", target: "workspace:docs", supportsIdempotency: true,
+      execute: async () => { dispatchCalls += 1; return { reference: "published" }; }
     }]);
+    const dispatchPlanId = "plan-dispatch-" + randomUUID();
+    const dispatchTaskId = "task-dispatch-" + randomUUID();
+    const dispatchWorkerId = "worker-dispatch-" + randomUUID();
+    const dispatchIdempotencyKey = "publish-" + randomUUID();
+    await admin.query(
+      `INSERT INTO scc_task_runs
+        (tenant_id, project_id, plan_id, task_id, specialist_id, status, attempt,
+         worker_lease_owner, worker_lease_until, fencing_token)
+       VALUES ($1, $2, $3, $4, 'test_specialist', 'running', 1, $5, NOW() + INTERVAL '2 minutes', 1)`,
+      [tenantId, projectId, dispatchPlanId, dispatchTaskId, dispatchWorkerId]
+    );
     const dispatchArgs = {
       toolCall: { name: "publish_document", input: dispatchInput },
       registry, allowedTools: ["publish_document"],
       approvalRequest: { requestId: dispatchRequestId, action: "tool:publish_document", target: "workspace:docs" },
       approvalStore: store, approvalContext: { tenantId, projectId, principalId: "requester-1" },
+      sideEffectStore: createPostgresSideEffectStore({ pool: app }),
+      executionContext: {
+        tenantId, projectId, planId: dispatchPlanId, taskId: dispatchTaskId,
+        workerId: dispatchWorkerId, idempotencyKey: dispatchIdempotencyKey, fencingToken: "1"
+      },
       requireDurableApproval: true
     };
     assert.equal((await dispatchToolCall(dispatchArgs)).status, "executed");
-    assert.equal((await dispatchToolCall(dispatchArgs)).reason, "durable_approval_already_consumed");
-    assert.equal(dispatchCalls, 1, "one-time approval must prevent duplicate tool execution");
+    assert.equal((await dispatchToolCall(dispatchArgs)).status, "replayed");
+    assert.equal(dispatchCalls, 1, "completed idempotent write must replay without another provider call or approval consumption");
 
     const expiredRequestId = "approval-expired-" + randomUUID();
     await admin.query(
