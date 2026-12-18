@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS scc_side_effect_operations (
   idempotency_key TEXT NOT NULL,
   request_hash CHAR(64) NOT NULL,
   task_id TEXT NOT NULL,
+  worker_id TEXT NOT NULL,
   fencing_token BIGINT NOT NULL CHECK (fencing_token > 0),
   status TEXT NOT NULL DEFAULT 'started'
     CHECK (status IN ('started', 'succeeded', 'indeterminate')),
