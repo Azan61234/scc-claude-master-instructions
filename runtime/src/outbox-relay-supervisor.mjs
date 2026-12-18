@@ -29,6 +29,7 @@ export function createOutboxRelaySupervisor({
   batchSize = 20,
   leaseMs = 30_000,
   maxBatchesPerScope = 1,
+  maxScopesPerCycle = 100,
   onError = () => {}
 } = {}) {
   if (typeof dispatch !== "function" || typeof getScopes !== "function") {
@@ -45,6 +46,9 @@ export function createOutboxRelaySupervisor({
   }
   if (!Number.isInteger(maxBatchesPerScope) || maxBatchesPerScope < 1 || maxBatchesPerScope > 10) {
     throw new RangeError("maxBatchesPerScope must be 1-10");
+  }
+  if (!Number.isInteger(maxScopesPerCycle) || maxScopesPerCycle < 1 || maxScopesPerCycle > 1000) {
+    throw new RangeError("maxScopesPerCycle must be 1-1000");
   }
   if (typeof onError !== "function") throw new TypeError("onError must be a function");
 
@@ -70,7 +74,12 @@ export function createOutboxRelaySupervisor({
             continue;
           }
 
-          for (const scope of scopes) {
+          if (scopes.length > maxScopesPerCycle) {
+            try {
+              await onError(new RangeError(`Scope list capped at ${maxScopesPerCycle} per cycle`), "scope-cap");
+            } catch {}
+          }
+          for (const scope of scopes.slice(0, maxScopesPerCycle)) {
             if (signal?.aborted) break;
             if (typeof scope?.tenantId !== "string" || !scope.tenantId.trim() ||
                 typeof scope?.projectId !== "string" || !scope.projectId.trim()) {
