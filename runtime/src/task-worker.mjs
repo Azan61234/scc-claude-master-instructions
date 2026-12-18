@@ -20,31 +20,29 @@ function startLeaseHeartbeat({ taskStore, scope, workerId, fencingToken, leaseMs
   let timer;
   let wakeTimer;
 
-  const loop = async () => {
-    if (stopped) return;
-    await new Promise(resolve => {
-      wakeTimer = resolve;
-      timer = setTimeout(resolve, intervalMs);
-      timer.unref?.();
-    });
-    wakeTimer = undefined;
-    if (stopped) return;
-    try {
-      const renewed = await taskStore.renew({ ...scope, workerId, fencingToken, leaseMs });
-      if (!renewed) {
+  const promise = (async () => {
+    while (!stopped) {
+      await new Promise(resolve => {
+        wakeTimer = resolve;
+        timer = setTimeout(resolve, intervalMs);
+        timer.unref?.();
+      });
+      wakeTimer = undefined;
+      if (stopped) return;
+      try {
+        const renewed = await taskStore.renew({ ...scope, workerId, fencingToken, leaseMs });
+        if (!renewed) {
+          leaseLost = true;
+          controller.abort(createAbortError("Worker lease lost"));
+          return;
+        }
+      } catch (error) {
         leaseLost = true;
-        controller.abort(createAbortError("Worker lease lost"));
+        controller.abort(error);
         return;
       }
-    } catch (error) {
-      leaseLost = true;
-      controller.abort(error);
-      return;
     }
-    return loop();
-  };
-
-  const promise = loop().catch(error => {
+  })().catch(error => {
     leaseLost = true;
     controller.abort(error);
   });
