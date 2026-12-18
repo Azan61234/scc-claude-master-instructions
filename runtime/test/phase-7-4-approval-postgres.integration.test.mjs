@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createPostgresApprovalStore } from "../src/postgres-approval-store.mjs";
+import { createApprovalAuthorizationAdapter, createIdentityAuthorizationService } from "../src/identity-authorization.mjs";
 import { createPostgresSideEffectStore } from "../src/postgres-side-effect-store.mjs";
 import { payloadHash } from "../src/approval.mjs";
 import { createToolRegistry, dispatchToolCall } from "../src/tool-registry.mjs";
@@ -179,6 +180,64 @@ test("PostgreSQL durable approvals enforce RLS, separation of duties, one-time u
       tenantId, projectId, requestId: denied.requestId, consumerId: "requester-1",
       action: request.action, target: request.target, payloadHash: hash
     })).status, "denied");
+
+    // Exercise the real identity boundary through the PostgreSQL approval-store callback.
+    const identityTenantId = "tenant-" + randomUUID();
+    const identityProjectId = "project-" + randomUUID();
+    const identitySessions = new Map([
+      ["requester-token", { subject: "identity-requester", sessionId: "requester-session", expiresAt: Date.now() + 60_000 }],
+      ["approver-token", { subject: "identity-approver", sessionId: "approver-session", expiresAt: Date.now() + 60_000 }]
+    ]);
+    const identityMemberships = new Map([
+      ["identity-requester", { tenantId: identityTenantId, projectId: identityProjectId, active: true, permissions: ["approvals:request", "approvals:consume"] }],
+      ["identity-approver", { tenantId: identityTenantId, projectId: identityProjectId, active: true, permissions: ["approvals:decide"] }]
+    ]);
+    const identityService = createIdentityAuthorizationService({
+      verifyCredential: async ({ credential }) => identitySessions.get(credential) ?? null,
+      resolveMembership: async ({ subject, tenantId: requestedTenant, projectId: requestedProject }) => {
+        const membership = identityMemberships.get(subject);
+        return membership?.tenantId === requestedTenant && membership?.projectId === requestedProject
+          ? membership
+          : null;
+      }
+    });
+    const authenticatedIdentities = new Map([
+      ["identity-requester", await identityService.authenticate({ credential: "requester-token" })],
+      ["identity-approver", await identityService.authenticate({ credential: "approver-token" })]
+    ]);
+    const identityStore = createPostgresApprovalStore({
+      pool: app,
+      authorize: createApprovalAuthorizationAdapter({
+        identityService,
+        getAuthenticatedIdentity: async ({ principalId }) => authenticatedIdentities.get(principalId) ?? null
+      })
+    });
+    const identityRequestId = "approval-identity-" + randomUUID();
+    const identityRequest = {
+      tenantId: identityTenantId, projectId: identityProjectId, requestId: identityRequestId,
+      action: "tool:identity-protected-write", target: "workspace:identity-test",
+      payloadHash: "f".repeat(64), requesterId: "identity-requester",
+      expiresAt: Date.now() + 5 * 60_000
+    };
+    assert.equal((await identityStore.createRequest(identityRequest)).status, "pending");
+    assert.equal((await identityStore.decide({
+      tenantId: identityTenantId, projectId: identityProjectId, requestId: identityRequestId,
+      approverId: "identity-approver", decision: "approve",
+      reason: "Authenticated approver reviewed the exact request"
+    })).status, "approved");
+    identityMemberships.set("identity-requester", {
+      tenantId: identityTenantId, projectId: identityProjectId, active: true,
+      permissions: ["approvals:consume"]
+    });
+    assert.equal((await identityStore.createRequest({
+      ...identityRequest, requestId: "approval-role-revoked-" + randomUUID()
+    })).status, "forbidden", "live permission removal must deny the next approval request");
+    identitySessions.delete("approver-token");
+    assert.equal((await identityStore.decide({
+      tenantId: identityTenantId, projectId: identityProjectId, requestId: "missing-after-revocation",
+      approverId: "identity-approver", decision: "deny",
+      reason: "Revoked approver must be rejected before database lookup"
+    })).status, "forbidden", "session revocation must deny the next approval decision");
 
     await assert.rejects(() => admin.query(
       "UPDATE scc_approval_requests SET payload_hash = $4 WHERE tenant_id = $1 AND project_id = $2 AND request_id = $3",

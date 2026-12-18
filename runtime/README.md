@@ -62,6 +62,8 @@ This is a hybrid runtime foundation, not yet a complete production agent platfor
 
 - Storage-adapter memory service with tenant/project scope, provenance, bounded expiry, conflict visibility and append-only revisions.
 - Test-only in-memory adapter; it is not durable and must not be used for production.
+- `createAuthenticatedMemoryService` injects tenant/project scope from trusted server-side identity context and revalidates `memory:read` / `memory:write` permissions on each call; untrusted caller scope fields are overwritten.
+- The opt-in PostgreSQL memory integration test verifies RLS isolation with the non-owner `NOBYPASSRLS` runtime role, live permission changes and session revocation.
 - PostgreSQL reference schema at `migrations/001_project_memory.sql`; migrations are not run automatically.
 - Deterministic evaluation runner with bounded suites and status/field/text assertions.
 - Tests run without API credentials, network, database or paid model calls.
@@ -87,6 +89,7 @@ See [Phase 6.4 relay and integration design](../docs/PHASE_6_4_RELAY_INTEGRATION
 - Readiness probes return dependency status and duration only; liveness remains independent.
 - Bounded-cardinality worker counters/gauges cover task outcomes, lease loss, outbox activity, dead letters and side-effect uncertainty; task IDs, tenant IDs and arbitrary labels are excluded.
 - The task worker accepts an optional metrics sink; instrumentation errors are isolated from task correctness.
+- `renderPrometheusMetrics(snapshot)` exports the fixed counter/gauge catalogue as Prometheus text exposition. `createPrometheusMetricsHandler` serves GET `/metrics` only and requires an injected fail-closed monitoring authorization check; it emits no dynamic labels, disables caching and returns payload-free errors. The host must wire real monitoring identity and network policy.
 - Secret access is an injected allowlisted provider boundary. Configure a production vault/cloud provider in the trusted composition root; no secret values are read from repository files or logged here.
 
 Apply migration 007 through the normal reviewed migration process and grant SELECT/INSERT/UPDATE to the dedicated runtime role. Keep RLS enabled/forced and use a non-owner, non-superuser, NOBYPASSRLS role. See [Phase 7 reliability design](../docs/PHASE_7_PRODUCTION_RELIABILITY.md).
