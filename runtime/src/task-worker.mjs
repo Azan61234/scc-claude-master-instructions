@@ -8,12 +8,66 @@ function validateMessage(message) {
   }
 }
 
+function createAbortError(message = "Task execution cancelled") {
+  const error = new Error(message);
+  error.name = "AbortError";
+  return error;
+}
+
+function startLeaseHeartbeat({ taskStore, scope, workerId, fencingToken, leaseMs, intervalMs, controller }) {
+  let stopped = false;
+  let leaseLost = false;
+  let timer;
+  let resolveStopped;
+  const stoppedPromise = new Promise(resolve => { resolveStopped = resolve; });
+
+  const loop = async () => {
+    if (stopped) return;
+    await new Promise(resolve => {
+      timer = setTimeout(resolve, intervalMs);
+      timer.unref?.();
+    });
+    if (stopped) return;
+    try {
+      const renewed = await taskStore.renew({ ...scope, workerId, fencingToken, leaseMs });
+      if (!renewed) {
+        leaseLost = true;
+        controller.abort(createAbortError("Worker lease lost"));
+        return;
+      }
+    } catch (error) {
+      leaseLost = true;
+      controller.abort(error);
+      return;
+    }
+    return loop();
+  };
+
+  const promise = loop().catch(error => {
+    leaseLost = true;
+    controller.abort(error);
+  });
+
+  return {
+    get leaseLost() { return leaseLost; },
+    async stop() {
+      stopped = true;
+      clearTimeout(timer);
+      resolveStopped();
+      await promise;
+    }
+  };
+}
+
 /**
  * One-message worker coordinator. executeTask must resolve task input from a
  * trusted application store; queue messages contain references only.
  * PostgreSQL claim/fencing is the correctness boundary, not Redis delivery.
  */
-export function createTaskWorker({ queue, taskStore, workerId, executeTask, leaseMs = 60_000 } = {}) {
+export function createTaskWorker({
+  queue, taskStore, workerId, executeTask, leaseMs = 60_000,
+  heartbeatIntervalMs = Math.floor(leaseMs / 3)
+} = {}) {
   if (typeof queue?.ack !== "function") throw new TypeError("queue.ack is required");
   if (typeof taskStore?.claim !== "function" || typeof taskStore?.finish !== "function" ||
       typeof taskStore?.get !== "function") {
@@ -25,6 +79,10 @@ export function createTaskWorker({ queue, taskStore, workerId, executeTask, leas
   if (typeof executeTask !== "function") throw new TypeError("executeTask is required");
   if (!Number.isInteger(leaseMs) || leaseMs < 1000 || leaseMs > 300_000) throw new RangeError("leaseMs must be 1000-300000");
   if (typeof taskStore.renew !== "function") throw new TypeError("taskStore.renew is required");
+  if (!Number.isInteger(heartbeatIntervalMs) || heartbeatIntervalMs < 100 ||
+      heartbeatIntervalMs >= leaseMs / 2) {
+    throw new RangeError("heartbeatIntervalMs must be at least 100ms and less than half the lease duration");
+  }
 
   return Object.freeze({
     async handle({ messageId, message, signal } = {}) {
@@ -32,15 +90,13 @@ export function createTaskWorker({ queue, taskStore, workerId, executeTask, leas
       validateMessage(message);
       if (signal?.aborted) return { status: "cancelled", acknowledged: false };
 
-      const claim = await taskStore.claim({
+      const scope = {
         tenantId: message.tenantId, projectId: message.projectId,
-        planId: message.planId, taskId: message.taskId, workerId, leaseMs
-      });
+        planId: message.planId, taskId: message.taskId
+      };
+      const claim = await taskStore.claim({ ...scope, workerId, leaseMs });
       if (!claim) {
-        const existing = await taskStore.get({
-          tenantId: message.tenantId, projectId: message.projectId,
-          planId: message.planId, taskId: message.taskId
-        });
+        const existing = await taskStore.get(scope);
         if (existing && ["succeeded", "failed", "cancelled"].includes(existing.status)) {
           await queue.ack(messageId);
           return { status: "duplicate_terminal", acknowledged: true };
@@ -48,33 +104,40 @@ export function createTaskWorker({ queue, taskStore, workerId, executeTask, leas
         return { status: "busy_or_not_claimable", acknowledged: false };
       }
 
+      const fencingToken = String(claim.fencing_token);
+      const controller = new AbortController();
+      const forwardAbort = () => controller.abort(signal.reason ?? createAbortError());
+      signal?.addEventListener("abort", forwardAbort, { once: true });
+      if (signal?.aborted) forwardAbort();
+
+      const heartbeat = startLeaseHeartbeat({
+        taskStore, scope, workerId, fencingToken, leaseMs,
+        intervalMs: heartbeatIntervalMs, controller
+      });
       let terminalStatus = "succeeded";
       let errorCode = null;
       let result;
       try {
         result = await executeTask(Object.freeze({
-          tenantId: message.tenantId, projectId: message.projectId,
-          planId: message.planId, taskId: message.taskId,
+          ...scope,
           idempotencyKey: message.idempotencyKey,
           specialistId: claim.specialist_id,
-          fencingToken: String(claim.fencing_token),
-          renewLease: () => taskStore.renew({
-            tenantId: message.tenantId, projectId: message.projectId,
-            planId: message.planId, taskId: message.taskId, workerId,
-            fencingToken: String(claim.fencing_token), leaseMs
-          }),
-          signal
+          fencingToken,
+          renewLease: () => taskStore.renew({ ...scope, workerId, fencingToken, leaseMs }),
+          signal: controller.signal
         }));
-        if (signal?.aborted) terminalStatus = "cancelled";
+        if (signal?.aborted || controller.signal.aborted) terminalStatus = "cancelled";
       } catch (error) {
-        terminalStatus = signal?.aborted ? "cancelled" : "failed";
+        terminalStatus = signal?.aborted || controller.signal.aborted ? "cancelled" : "failed";
         errorCode = typeof error?.code === "string" ? error.code.slice(0, 100) : "TASK_EXECUTION_FAILED";
+      } finally {
+        await heartbeat.stop();
+        signal?.removeEventListener("abort", forwardAbort);
       }
 
+      if (heartbeat.leaseLost) return { status: "lease_lost", acknowledged: false };
       const finished = await taskStore.finish({
-        tenantId: message.tenantId, projectId: message.projectId,
-        planId: message.planId, taskId: message.taskId, workerId,
-        fencingToken: String(claim.fencing_token), status: terminalStatus, errorCode
+        ...scope, workerId, fencingToken, status: terminalStatus, errorCode
       });
       if (!finished) return { status: "lease_lost", acknowledged: false };
       await queue.ack(messageId);
