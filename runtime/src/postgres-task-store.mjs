@@ -35,6 +35,8 @@ function map(row) {
     status: row.status, attempt: row.attempt,
     createdAt: row.created_at, updatedAt: row.updated_at,
     startedAt: row.started_at, finishedAt: row.finished_at,
+    nextAttemptAt: row.next_attempt_at, failureCategory: row.failure_category,
+    deadLetteredAt: row.dead_lettered_at, maxAttempts: row.max_attempts,
     errorCode: row.error_code
   };
 }
