@@ -42,13 +42,16 @@ export function createPostgresSideEffectStore({ pool } = {}) {
   if (!pool || typeof pool.connect !== "function") throw new TypeError("A pg-compatible pool is required");
 
   return Object.freeze({
-    async begin({ tenantId, projectId, planId, taskId, workerId, toolName, idempotencyKey, requestHash, fencingToken }) {
+    async begin({ tenantId, projectId, planId, taskId, workerId, toolName, idempotencyKey, requestHash, fencingToken, maxIdempotencyAgeMs = null }) {
       validText(planId, "planId");
       validText(taskId, "taskId");
       validText(workerId, "workerId");
       validText(toolName, "toolName", 64);
       validText(idempotencyKey, "idempotencyKey", 256);
       if (typeof requestHash !== "string" || !/^[a-f0-9]{64}$/.test(requestHash)) throw new TypeError("requestHash must be a SHA-256 hex digest");
+      if (maxIdempotencyAgeMs !== null && (!Number.isInteger(maxIdempotencyAgeMs) || maxIdempotencyAgeMs < 1)) {
+        throw new RangeError("maxIdempotencyAgeMs must be a positive integer");
+      }
       const fence = validFence(fencingToken);
       return scoped(pool, { tenantId, projectId }, async (client, scope) => {
         const lease = await client.query(
@@ -71,7 +74,7 @@ export function createPostgresSideEffectStore({ pool } = {}) {
         );
         if (inserted.rows[0]) return { status: "acquired" };
         const existing = await client.query(
-          `SELECT request_hash, status, result_reference
+          `SELECT request_hash, status, result_reference, created_at
              FROM scc_side_effect_operations
             WHERE tenant_id = $1 AND project_id = $2 AND tool_name = $3 AND idempotency_key = $4
             FOR UPDATE`,
@@ -83,6 +86,13 @@ export function createPostgresSideEffectStore({ pool } = {}) {
         if (row.status === "succeeded") return { status: "replayed", resultReference: row.result_reference };
         if (row.status === "indeterminate") return { status: "indeterminate" };
         if (row.status === "retryable") {
+          if (maxIdempotencyAgeMs !== null) {
+            const age = await client.query(
+              "SELECT ($1::timestamptz <= NOW() - ($2::double precision * INTERVAL '1 millisecond')) AS expired",
+              [row.created_at, maxIdempotencyAgeMs]
+            );
+            if (age.rows[0]?.expired) return { status: "provider_key_expired" };
+          }
           const reclaimed = await client.query(
             `UPDATE scc_side_effect_operations
                 SET plan_id = $5, task_id = $6, worker_id = $7, fencing_token = $8,
