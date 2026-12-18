@@ -25,16 +25,24 @@ export function hashSideEffectPayload(payload) {
 }
 
 /**
- * Executes one external write behind a durable idempotency ledger.
- * The downstream adapter MUST honor the supplied idempotencyKey itself.
- * Unknown outcomes are quarantined; they are never automatically retried.
+ * Executes one external write behind the durable idempotency ledger.
+ * beforeExecute is the final authorization gate and runs only after a fresh
+ * fenced claim, but before the provider can be called. A denied gate releases
+ * that claim to retryable only while the same task lease remains active.
  */
 export async function executeIdempotentSideEffect({
-  store, tool, input, tenantId, projectId, planId, taskId, workerId, idempotencyKey, fencingToken
+  store, tool, input, tenantId, projectId, planId, taskId, workerId,
+  idempotencyKey, fencingToken, beforeExecute = null
 } = {}) {
   if (!store || typeof store.begin !== "function" ||
       typeof store.complete !== "function" || typeof store.markIndeterminate !== "function") {
     throw new TypeError("A side-effect store with begin, complete and markIndeterminate is required");
+  }
+  if (beforeExecute !== null && typeof beforeExecute !== "function") {
+    throw new TypeError("beforeExecute must be a function when provided");
+  }
+  if (beforeExecute && typeof store.abortBeforeExecution !== "function") {
+    throw new TypeError("A gated write requires store.abortBeforeExecution");
   }
   if (!tool || tool.effect !== "write" || tool.supportsIdempotency !== true ||
       typeof tool.execute !== "function" || typeof tool.name !== "string") {
@@ -47,15 +55,44 @@ export async function executeIdempotentSideEffect({
   const requestHash = hashSideEffectPayload({ toolName: tool.name, input });
   const claim = await store.begin({
     tenantId, projectId, toolName: tool.name, idempotencyKey,
-    requestHash, planId, taskId, workerId, fencingToken
+    requestHash, planId, taskId, workerId, fencingToken,
+    maxIdempotencyAgeMs: tool.idempotencyRetentionMs ?? null
   });
   if (claim.status !== "acquired") return { status: claim.status, resultReference: claim.resultReference };
+
+  if (beforeExecute) {
+    let gate;
+    try {
+      gate = await beforeExecute();
+    } catch {
+      gate = { status: "gate_error" };
+    }
+    if (gate !== true && gate?.status !== "consumed") {
+      const safeReason = typeof gate?.reason === "string" && /^[a-zA-Z0-9_.-]{1,80}$/.test(gate.reason)
+        ? gate.reason : (typeof gate?.status === "string" && /^[a-z_]{1,48}$/.test(gate.status)
+          ? gate.status : "authorization_not_consumed");
+      let released = false;
+      try {
+        released = await store.abortBeforeExecution({
+          tenantId, projectId, toolName: tool.name, idempotencyKey,
+          planId, taskId, workerId, fencingToken,
+          errorCode: "WRITE_AUTHORIZATION_NOT_CONSUMED"
+        });
+      } catch {
+        released = false;
+      }
+      return released
+        ? { status: "blocked", reason: safeReason }
+        : { status: "indeterminate", reason: "pre_execution_release_unconfirmed" };
+    }
+  }
 
   try {
     const result = await tool.execute(input, Object.freeze({ idempotencyKey, fencingToken: String(fencingToken) }));
     const resultReference = typeof result?.reference === "string" ? result.reference.slice(0, 512) : null;
     const saved = await store.complete({
-      tenantId, projectId, toolName: tool.name, idempotencyKey, planId, taskId, workerId, fencingToken, resultReference
+      tenantId, projectId, toolName: tool.name, idempotencyKey,
+      planId, taskId, workerId, fencingToken, resultReference
     });
     if (!saved) return { status: "indeterminate" };
     return { status: "executed", result };
