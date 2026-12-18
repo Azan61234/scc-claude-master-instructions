@@ -29,16 +29,24 @@ test("worker supervisor enforces the configured concurrency bound", async () => 
 test("pending recovery is processed before fresh messages", async () => {
   const order = [];
   const controller = new AbortController();
+  let recovered = false;
+  let polls = 0;
   const supervisor = createWorkerSupervisor({
-    recoverPending: async () => [{ id: "pending" }],
+    recoverPending: async () => {
+      if (recovered) return [];
+      recovered = true;
+      return [{ id: "pending" }];
+    },
     poll: async () => {
+      polls += 1;
+      if (polls === 1) return [{ id: "fresh" }];
       controller.abort();
-      return [{ id: "fresh" }];
+      return [];
     },
     handle: async message => order.push(message.id)
   });
   await supervisor.run({ signal: controller.signal });
-  assert.deepEqual(order, ["pending"]);
+  assert.deepEqual(order, ["pending", "fresh"]);
 });
 
 test("handler failures are reported without terminating the worker loop", async () => {
