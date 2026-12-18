@@ -184,6 +184,26 @@ export function createPostgresTaskStore({ pool } = {}) {
         return { status: row.status, attempt: row.attempt, maxAttempts: row.max_attempts, nextAttemptAt: row.next_attempt_at };
       });
     },
+    async deadLetter({ tenantId, projectId, planId, taskId, workerId, fencingToken, errorCode, failureCategory = "PERMANENT" }) {
+      const fence = typeof fencingToken === "bigint" ? fencingToken.toString() : String(fencingToken);
+      if (!/^[1-9][0-9]*$/.test(fence)) throw new TypeError("A valid fencingToken is required");
+      return scoped(pool, { tenantId, projectId }, async (client, scope) => {
+        const result = await client.query(
+          `UPDATE scc_task_runs
+              SET status = 'dead_lettered', failure_category = $7,
+                  error_code = $8, dead_lettered_at = NOW(), finished_at = NOW(),
+                  next_attempt_at = NULL, worker_lease_owner = NULL,
+                  worker_lease_until = NULL, updated_at = NOW()
+            WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4
+              AND worker_lease_owner = $5 AND fencing_token = $6
+              AND status = 'running' AND worker_lease_until > NOW()
+            RETURNING status, attempt, dead_lettered_at`,
+          [scope.tenantId, scope.projectId, planId, taskId, workerId, fence,
+           failureCategory, typeof errorCode === "string" ? errorCode.slice(0, 100) : "TASK_EXECUTION_FAILED"]
+        );
+        return result.rows[0] ?? null;
+      });
+    },
     async get({ tenantId, projectId, planId, taskId }) {
       return scoped(pool, { tenantId, projectId }, async (client, scope) => {
         const result = await client.query(
