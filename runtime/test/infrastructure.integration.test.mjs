@@ -8,20 +8,21 @@ import { createPostgresOutboxStore } from "../src/postgres-outbox-store.mjs";
 import { createPostgresTaskStore } from "../src/postgres-task-store.mjs";
 import { createRedisStreamQueue } from "../src/redis-stream-queue.mjs";
 import { createOutboxRelay } from "../src/outbox-relay.mjs";
+import { getIntegrationTestConfig } from "./integration-test-config.mjs";
 
-const enabled = Boolean(process.env.SCC_PG_ADMIN_URL && process.env.SCC_PG_APP_URL && process.env.SCC_REDIS_URL);
+const integrationConfig = getIntegrationTestConfig({ requireRedis: true });
 
 test("PostgreSQL RLS + Redis Streams recover a publish-before-mark crash without duplicate task execution", {
-  skip: !enabled && "Set SCC_PG_ADMIN_URL, SCC_PG_APP_URL and SCC_REDIS_URL to run infrastructure integration tests"
+  skip: !integrationConfig && "Local unit-test run: configure disposable PostgreSQL and Redis services to opt into infrastructure integration tests"
 }, async () => {
   for (const name of ["SCC_PG_ADMIN_URL", "SCC_PG_APP_URL"]) {
     assert.equal(new URL(process.env[name]).pathname, "/scc_test", `${name} must target the disposable scc_test database`);
   }
   const { Pool } = await import("pg");
   const { createClient } = await import("redis");
-  const admin = new Pool({ connectionString: process.env.SCC_PG_ADMIN_URL, max: 2 });
-  const app = new Pool({ connectionString: process.env.SCC_PG_APP_URL, max: 4 });
-  const redis = createClient({ url: process.env.SCC_REDIS_URL });
+  const admin = new Pool({ connectionString: integrationConfig.pgAdminUrl, max: 2 });
+  const app = new Pool({ connectionString: integrationConfig.pgAppUrl, max: 4 });
+  const redis = createClient({ url: integrationConfig.redisUrl });
   const tenantId = `it-${randomUUID()}`;
   const projectId = `project-${randomUUID()}`;
   const concurrentProjectId = `project-${randomUUID()}`;
