@@ -33,6 +33,11 @@ function validText(value, name, max = 256) {
   return value;
 }
 
+function safeErrorCode(value) {
+  return typeof value === "string" && /^[A-Z0-9_.-]{1,100}$/i.test(value)
+    ? value : "SIDE_EFFECT_OUTCOME_UNKNOWN";
+}
+
 /**
  * PostgreSQL ledger for external side effects. It binds operations to the active
  * task lease and fencing token. Started rows are never auto-reclaimed because
@@ -135,10 +140,41 @@ export function createPostgresSideEffectStore({ pool } = {}) {
       });
     },
 
+    async abortBeforeExecution({ tenantId, projectId, toolName, idempotencyKey, planId, taskId, workerId, fencingToken, errorCode = "WRITE_AUTHORIZATION_NOT_CONSUMED" }) {
+      const fence = validFence(fencingToken);
+      validText(planId, "planId");
+      validText(taskId, "taskId");
+      validText(workerId, "workerId");
+      validText(toolName, "toolName", 64);
+      validText(idempotencyKey, "idempotencyKey", 256);
+      const safeCode = safeErrorCode(errorCode);
+      return scoped(pool, { tenantId, projectId }, async (client, scope) => {
+        const result = await client.query(
+          `UPDATE scc_side_effect_operations AS operation
+              SET status = 'retryable', error_code = $9, completed_at = NULL, updated_at = NOW()
+            WHERE operation.tenant_id = $1 AND operation.project_id = $2
+              AND operation.tool_name = $3 AND operation.idempotency_key = $4
+              AND operation.plan_id = $5 AND operation.task_id = $6
+              AND operation.worker_id = $7 AND operation.fencing_token = $8
+              AND operation.status = 'started'
+              AND EXISTS (
+                SELECT 1 FROM scc_task_runs AS task
+                 WHERE task.tenant_id = operation.tenant_id AND task.project_id = operation.project_id
+                   AND task.plan_id = operation.plan_id AND task.task_id = operation.task_id
+                   AND task.worker_lease_owner = operation.worker_id
+                   AND task.fencing_token = operation.fencing_token
+                   AND task.status = 'running' AND task.worker_lease_until > NOW()
+              )
+            RETURNING operation.status`,
+          [scope.tenantId, scope.projectId, toolName, idempotencyKey, planId, taskId, workerId, fence, safeCode]
+        );
+        return result.rowCount === 1;
+      });
+    },
+
     async markIndeterminate({ tenantId, projectId, toolName, idempotencyKey, fencingToken, errorCode = "SIDE_EFFECT_OUTCOME_UNKNOWN" }) {
       const fence = validFence(fencingToken);
-      const safeCode = typeof errorCode === "string" && /^[A-Z0-9_.-]{1,100}$/i.test(errorCode)
-        ? errorCode : "SIDE_EFFECT_OUTCOME_UNKNOWN";
+      const safeCode = safeErrorCode(errorCode);
       return scoped(pool, { tenantId, projectId }, async (client, scope) => {
         const result = await client.query(
           `UPDATE scc_side_effect_operations
