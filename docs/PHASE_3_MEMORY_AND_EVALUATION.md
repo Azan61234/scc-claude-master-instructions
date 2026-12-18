@@ -29,8 +29,8 @@ The caller injects `executeCase`; the runner does not call a model, spend tokens
 
 ## Production requirements not included
 
-- PostgreSQL adapter implementation, credentials, connection pooling and migrations execution.
-- Authenticated tenant identity and row-level security policy deployment.
+- Production database credentials, connection pooling, reviewed migration execution and hosting configuration.
+- Production identity-provider integration and deployment of the RLS policy; the reusable trusted-context wrapper and isolated PostgreSQL integration test are implemented.
 - Encryption/key management, retention/deletion workflows, backup/restore and audit log integration.
 - Redis cache or queue integration.
 - Semantic retrieval/vector search; add only if measured retrieval quality requires it.
@@ -39,4 +39,4 @@ The caller injects `executeCase`; the runner does not call a model, spend tokens
 
 ## Acceptance tests
 
-Run `cd runtime && npm test`. Tests use no API key, network, database or paid model call. Before production, add adapter integration tests against an isolated PostgreSQL instance and security tests proving cross-tenant reads/writes are impossible.
+Run `cd runtime && npm test`. Unit tests use no API key, network, database or paid model call. The opt-in PostgreSQL integration test runs against disposable `scc_test` using the non-owner, non-superuser, `NOBYPASSRLS` runtime role and verifies authenticated scope binding, cross-tenant/project isolation, live permission removal and session revocation. Production still requires the selected identity provider, reviewed migrations, encryption/retention controls and environment-specific security review.
