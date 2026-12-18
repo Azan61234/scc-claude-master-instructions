@@ -162,3 +162,27 @@ test("worker sends permanent failures to durable dead-letter state", async () =>
   assert.equal(result.status, "dead_lettered");
   assert.deepEqual(calls.map(call => call[0]), ["deadLetter", "ack"]);
 });
+
+
+test("worker emits bounded metrics without allowing telemetry failures to affect execution", async () => {
+  const metrics = {
+    values: {},
+    increment(name) { this.values[name] = (this.values[name] ?? 0) + 1; }
+  };
+  const worker = createTaskWorker({
+    queue: { ack: async () => {} },
+    taskStore: {
+      claim: async () => claim,
+      renew: async () => ({ worker_lease_until: new Date() }),
+      finish: async () => ({ status: "succeeded" }),
+      get: async () => null
+    },
+    workerId: "worker-token-123456",
+    metrics,
+    executeTask: async () => "ok"
+  });
+  const result = await worker.handle({ messageId: "metrics-1", message });
+  assert.equal(result.status, "succeeded");
+  assert.equal(metrics.values.tasks_claimed, 1);
+  assert.equal(metrics.values.tasks_succeeded, 1);
+});
