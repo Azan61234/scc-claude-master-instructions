@@ -161,7 +161,50 @@ test("PostgreSQL side-effect ledger enforces tenant RLS, active fencing and idem
     }), true);
     assert.equal((await store.begin({
       ...recoveryBase, workerId: nextWorker, fencingToken: "2"
+
     })).status, "replayed");
+
+    const successPlan = "plan-success-" + randomUUID();
+    const successTask = "task-success-" + randomUUID();
+    const successWorker = "worker-success-" + randomUUID();
+    const successKey = "success-" + randomUUID();
+    await admin.query(
+      `INSERT INTO scc_task_runs
+        (tenant_id, project_id, plan_id, task_id, specialist_id, status, attempt,
+         worker_lease_owner, worker_lease_until, fencing_token)
+       VALUES ($1, $2, $3, $4, 'test_specialist', 'running', 1, $5, NOW() + INTERVAL '2 minutes', 1)`,
+      [tenantId, projectId, successPlan, successTask, successWorker]
+    );
+    const successBase = {
+      tenantId, projectId, planId: successPlan, taskId: successTask, workerId: successWorker,
+      toolName: "publish_document", idempotencyKey: successKey,
+      requestHash: "e".repeat(64), fencingToken: "1"
+    };
+    assert.equal((await store.begin(successBase)).status, "acquired");
+    assert.equal(await store.markIndeterminate({
+      tenantId, projectId, toolName: successBase.toolName,
+      idempotencyKey: successKey, fencingToken: "1", errorCode: "CONNECTION_RESET"
+    }), true);
+    await admin.query(
+      `UPDATE scc_task_runs SET status = 'failed', worker_lease_owner = NULL,
+         worker_lease_until = NULL, finished_at = NOW()
+       WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4`,
+      [tenantId, projectId, successPlan, successTask]
+    );
+    const successResolution = await reconciliation.reconcile({
+      tenantId, projectId, planId: successPlan, taskId: successTask,
+      toolName: successBase.toolName, idempotencyKey: successKey,
+      resolutionId: "resolution-success-" + randomUUID(),
+      outcome: "confirmed_succeeded", operatorId: "operator-test",
+      reason: "Provider audit confirms the document was published",
+      evidenceReference: "provider-document-" + randomUUID()
+    });
+    assert.equal(successResolution.status, "reconciled_succeeded");
+    assert.equal((await store.begin(successBase)).status, "replayed",
+      "confirmed success must never trigger another downstream execution");
+    assert.equal((await reconciliation.listEvents({
+      tenantId: "other-tenant", projectId, toolName: successBase.toolName, idempotencyKey: successKey
+    })).length, 0, "reconciliation audit events must remain tenant-scoped");
   } finally {
     await app.end();
     await admin.end();
