@@ -81,13 +81,20 @@
 
 **Exit criteria:** Relay-level at-least-once delivery, duplicate recovery, task claim fencing and RLS behavior are exercised in CI. Full Phase 6 production readiness still requires downstream side-effect idempotency contracts and production-topology/failover validation.
 
-## Phase 7 — Production operations
+## Phase 7 — Production operations (reliability foundation implemented)
 
-- Security review, backups, disaster recovery and incident response.
-- Rate limits, quota management, cost alerts, SLOs and runbooks.
-- Gradual rollout, rollback, model migration and access/retention reviews.
+- [x] Tenant/project-scoped PostgreSQL side-effect ledger with payload fingerprints and fencing-token-bound completion.
+- [x] Downstream idempotency contract: write adapters must pass a stable idempotency key; uncertain outcomes are quarantined rather than replayed.
+- [x] Readiness/liveness probes with bounded dependency checks and payload-free responses.
+- [x] Allowlisted secret-provider boundary with no ambient-environment fallback.
+- [x] Unit tests plus opt-in PostgreSQL RLS/fencing integration coverage.
+- [ ] Provider-specific idempotency/fencing adapters and manual reconciliation workflows.
+- [ ] Production secret-manager integration, credential rotation and least-privilege review.
+- [ ] Queue/worker/outbox metrics, alert thresholds, SLO baselines and incident runbooks.
+- [ ] Backup/restore and disaster-recovery drills; production topology/failover validation.
+- [ ] Controlled rollout, pause/kill switch, rollback and access/retention reviews.
 
-**Exit criteria:** Approved production readiness review with measurable SLOs and recovery evidence.
+**Exit criteria:** Approved environment-specific readiness review with measurable SLOs, verified downstream idempotency, and demonstrated recovery evidence. Repository code and ephemeral CI tests alone do not satisfy production readiness.
 
 ## Prioritisation rule
 
