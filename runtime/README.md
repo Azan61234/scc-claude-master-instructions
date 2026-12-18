@@ -75,3 +75,12 @@ Apply migration 007 through the normal reviewed migration process and grant SELE
 Run unit tests with `npm test`. The PostgreSQL side-effect integration test runs only when SCC_PG_ADMIN_URL and SCC_PG_APP_URL point to the disposable scc_test database. It does not target production.
 
 **Not production-ready yet:** provider-specific idempotency adapters, reconciliation tooling, actual secret-manager integrations, measured SLOs/alerts, backup-restore drills and production failover validation remain open.
+
+
+## Side-effect reconciliation (Phase 7.2)
+
+Apply migrations in order through `008_side_effect_reconciliation.sql`. Grant the dedicated runtime role SELECT/INSERT on `scc_side_effect_reconciliation_events` while retaining its existing task and side-effect ledger privileges. The role must remain non-owner, non-superuser and NOBYPASSRLS.
+
+Use `createPostgresSideEffectReconciliationStore({ pool })` from the authenticated application composition root. `listPending` returns a bounded page of started/indeterminate operations; `listEvents` returns the audit trail for one operation; `reconcile` accepts only `confirmed_succeeded` or `confirmed_not_executed`. Tenant/project scope and operator ID must come from authenticated server-side context, never model output or browser-supplied identity. Require a human to verify provider evidence before calling `reconcile`.
+
+A confirmed success becomes terminal and is replayed without another external call. Confirmed non-execution becomes retryable, but a new worker must hold a fresh active task lease/fencing token before it can acquire the existing idempotency key. Active task leases block reconciliation. Ambiguous outcomes stay quarantined. This is an operator workflow primitive, not a provider integration or exactly-once guarantee.
