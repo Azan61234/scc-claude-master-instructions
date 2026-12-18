@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS scc_side_effect_operations (
   tool_name TEXT NOT NULL,
   idempotency_key TEXT NOT NULL,
   request_hash CHAR(64) NOT NULL,
+  plan_id TEXT NOT NULL,
   task_id TEXT NOT NULL,
   worker_id TEXT NOT NULL,
   fencing_token BIGINT NOT NULL CHECK (fencing_token > 0),
