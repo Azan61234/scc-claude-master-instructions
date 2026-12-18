@@ -11,7 +11,7 @@
 
 ## Memory contract
 
-The adapter implements `append(record)` and `list({ tenantId, projectId, key?, limit })`. The runtime supplies a test-only in-memory adapter. Production must implement the same contract using PostgreSQL and enforce scope in SQL and row-level security. Tenant identity must come from authenticated application context, never model output.
+The adapter implements `append(record)` and `list({ tenantId, projectId, key?, limit })`. The runtime supplies a test-only in-memory adapter and a PostgreSQL adapter with transaction-local tenant/project scope and RLS enforcement. `createAuthenticatedMemoryService` binds the service to a trusted server-side identity context and checks live `memory:read` / `memory:write` permissions for every operation; caller-supplied tenant/project fields are overwritten. The host must implement `getAuthenticatedContext()` from trusted request/task state, never browser or model-supplied fields.
 
 Only `project`, `internal` and `public` classifications are accepted. Restricted data, credentials, secrets and unnecessary personal data must not be stored. Records require provenance, have bounded expiry, and are append-only. Conflicting new values are retained as a new revision and surfaced with `conflict: true`; the service does not silently resolve factual disagreements.
 
