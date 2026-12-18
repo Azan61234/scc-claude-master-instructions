@@ -30,7 +30,7 @@ export function hashSideEffectPayload(payload) {
  * Unknown outcomes are quarantined; they are never automatically retried.
  */
 export async function executeIdempotentSideEffect({
-  store, tool, input, tenantId, projectId, taskId, idempotencyKey, fencingToken
+  store, tool, input, tenantId, projectId, planId, taskId, workerId, idempotencyKey, fencingToken
 } = {}) {
   if (!store || typeof store.begin !== "function" ||
       typeof store.complete !== "function" || typeof store.markIndeterminate !== "function") {
@@ -47,7 +47,7 @@ export async function executeIdempotentSideEffect({
   const requestHash = hashSideEffectPayload({ toolName: tool.name, input });
   const claim = await store.begin({
     tenantId, projectId, toolName: tool.name, idempotencyKey,
-    requestHash, taskId, fencingToken
+    requestHash, planId, taskId, workerId, fencingToken
   });
   if (claim.status !== "acquired") return { status: claim.status, resultReference: claim.resultReference };
 
@@ -55,7 +55,7 @@ export async function executeIdempotentSideEffect({
     const result = await tool.execute(input, Object.freeze({ idempotencyKey, fencingToken: String(fencingToken) }));
     const resultReference = typeof result?.reference === "string" ? result.reference.slice(0, 512) : null;
     const saved = await store.complete({
-      tenantId, projectId, toolName: tool.name, idempotencyKey, fencingToken, resultReference
+      tenantId, projectId, toolName: tool.name, idempotencyKey, planId, taskId, workerId, fencingToken, resultReference
     });
     if (!saved) return { status: "indeterminate" };
     return { status: "executed", result };
