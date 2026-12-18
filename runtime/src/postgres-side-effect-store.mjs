@@ -82,6 +82,19 @@ export function createPostgresSideEffectStore({ pool } = {}) {
         if (row.request_hash !== requestHash) return { status: "key_conflict" };
         if (row.status === "succeeded") return { status: "replayed", resultReference: row.result_reference };
         if (row.status === "indeterminate") return { status: "indeterminate" };
+        if (row.status === "retryable") {
+          const reclaimed = await client.query(
+            `UPDATE scc_side_effect_operations
+                SET plan_id = $5, task_id = $6, worker_id = $7, fencing_token = $8,
+                    status = 'started', error_code = NULL, result_reference = NULL,
+                    completed_at = NULL, updated_at = NOW()
+              WHERE tenant_id = $1 AND project_id = $2 AND tool_name = $3
+                AND idempotency_key = $4 AND status = 'retryable'
+              RETURNING status`,
+            [scope.tenantId, scope.projectId, toolName, idempotencyKey, planId, taskId, workerId, fence]
+          );
+          return reclaimed.rowCount === 1 ? { status: "acquired" } : { status: "unavailable" };
+        }
         return { status: "in_progress_or_unknown" };
       });
     },
