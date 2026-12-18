@@ -46,7 +46,7 @@ test("relay supervisor isolates scope and dispatch errors and continues polling"
   const result = await relay.run({ signal: controller.signal });
   assert.equal(dispatched, 1);
   assert.deepEqual(errors, ["dispatch"]);
-  assert.equal(result.cycles, 1);
+  assert.equal(result.cycles, 2);
 });
 
 test("relay supervisor validates scope contracts and prevents overlapping runs", async () => {
