@@ -205,13 +205,15 @@ test("PostgreSQL side-effect ledger enforces tenant RLS, active fencing and idem
        WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4`,
       [tenantId, projectId, successPlan, successTask]
     );
+    const successResolutionId = "resolution-success-" + randomUUID();
+    const successEvidenceReference = "provider-document-" + randomUUID();
     const successResolution = await reconciliation.reconcile({
       tenantId, projectId, planId: successPlan, taskId: successTask,
       toolName: successBase.toolName, idempotencyKey: successKey,
-      resolutionId: "resolution-success-" + randomUUID(),
+      resolutionId: successResolutionId,
       outcome: "confirmed_succeeded", operatorId: "operator-test",
       reason: "Provider audit confirms the document was published",
-      evidenceReference: "provider-document-" + randomUUID()
+      evidenceReference: successEvidenceReference
     });
     assert.equal(successResolution.status, "reconciled_succeeded");
     const successTaskState = await admin.query(
