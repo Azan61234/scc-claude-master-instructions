@@ -58,3 +58,18 @@ See [Phase 3 design and production gaps](../docs/PHASE_3_MEMORY_AND_EVALUATION.m
 - CI installs pinned `pg` and `redis` clients only for this integration job. Local tests skip the infrastructure suite unless `SCC_PG_ADMIN_URL`, `SCC_PG_APP_URL` and `SCC_REDIS_URL` are set to isolated test infrastructure.
 
 See [Phase 6.4 relay and integration design](../docs/PHASE_6_4_RELAY_INTEGRATION.md). This does not establish exactly-once delivery or production readiness.
+
+## Phase 7 production reliability foundation
+
+- A PostgreSQL side-effect ledger binds external writes to tenant, project, task, worker and fencing token.
+- Write adapters must declare downstream idempotency support and forward the stable idempotency key and fencing token to the provider.
+- A repeated key with a different payload is rejected. Completed operations are replay-safe. An operation left started or marked indeterminate after an uncertain remote outcome is blocked for reconciliation; it is never automatically re-executed.
+- The ledger stores a SHA-256 request fingerprint and optional bounded remote reference, not prompts or raw outputs.
+- Readiness probes return dependency status and duration only; liveness remains independent.
+- Secret access is an injected allowlisted provider boundary. Configure a production vault/cloud provider in the trusted composition root; no secret values are read from repository files or logged here.
+
+Apply migration 007 through the normal reviewed migration process and grant SELECT/INSERT/UPDATE to the dedicated runtime role. Keep RLS enabled/forced and use a non-owner, non-superuser, NOBYPASSRLS role. See [Phase 7 reliability design](../docs/PHASE_7_PRODUCTION_RELIABILITY.md).
+
+Run unit tests with `npm test`. The PostgreSQL side-effect integration test runs only when SCC_PG_ADMIN_URL and SCC_PG_APP_URL point to the disposable scc_test database. It does not target production.
+
+**Not production-ready yet:** provider-specific idempotency adapters, reconciliation tooling, actual secret-manager integrations, measured SLOs/alerts, backup-restore drills and production failover validation remain open.
