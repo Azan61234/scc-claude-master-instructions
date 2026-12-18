@@ -1,4 +1,4 @@
-import { verifyApproval } from "./approval.mjs";
+import { payloadHash, verifyApproval } from "./approval.mjs";
 
 const NAME = /^[a-z][a-z0-9_]{1,63}$/;
 
@@ -47,7 +47,7 @@ export function createToolRegistry(definitions = []) {
   };
 }
 
-export async function dispatchToolCall({ toolCall, registry, allowedTools = [], approvalRequest = null, approval = null, now = Date.now() }) {
+export async function dispatchToolCall({ toolCall, registry, allowedTools = [], approvalRequest = null, approval = null, approvalStore = null, approvalContext = null, requireDurableApproval = false, now = Date.now() }) {
   const tool = registry?.get?.(toolCall?.name);
   if (!tool) return { status: "denied", reason: "unknown_tool" };
   if (!allowedTools.includes(tool.name)) return { status: "denied", reason: "tool_not_allowlisted" };
@@ -60,13 +60,38 @@ export async function dispatchToolCall({ toolCall, registry, allowedTools = [], 
     if (!approvalRequest || approvalRequest.action !== `tool:${tool.name}` || approvalRequest.target !== tool.target) {
       return { status: "approval_required", reason: "write_tool_requires_matching_action_target_and_payload_approval" };
     }
-    const check = verifyApproval({
-      request: approvalRequest,
-      approval,
-      payload: { toolName: tool.name, input: toolCall.input },
-      now
-    });
-    if (!check.valid) return { status: "approval_required", reason: check.reason };
+    const exactPayloadHash = payloadHash({ toolName: tool.name, input: toolCall.input });
+    if (approvalStore) {
+      const principalId = approvalContext?.principalId;
+      if (typeof principalId !== "string" || !principalId.trim() ||
+          typeof approvalContext?.tenantId !== "string" || !approvalContext.tenantId.trim() ||
+          typeof approvalContext?.projectId !== "string" || !approvalContext.projectId.trim()) {
+        return { status: "approval_required", reason: "authenticated_approval_context_required" };
+      }
+      const consumed = await approvalStore.consume({
+        tenantId: approvalContext.tenantId,
+        projectId: approvalContext.projectId,
+        requestId: approvalRequest.requestId,
+        consumerId: principalId,
+        action: approvalRequest.action,
+        target: approvalRequest.target,
+        payloadHash: exactPayloadHash
+      });
+      if (consumed.status !== "consumed") {
+        return { status: "approval_required", reason: "durable_approval_" + consumed.status };
+      }
+    } else {
+      if (requireDurableApproval) {
+        return { status: "approval_required", reason: "durable_approval_store_required" };
+      }
+      const check = verifyApproval({
+        request: approvalRequest,
+        approval,
+        payload: { toolName: tool.name, input: toolCall.input },
+        now
+      });
+      if (!check.valid) return { status: "approval_required", reason: check.reason };
+    }
   }
   const result = await tool.execute(toolCall.input);
   return { status: "executed", result };
