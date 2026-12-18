@@ -34,28 +34,40 @@ function validText(value, name, max = 256) {
 }
 
 /**
- * PostgreSQL ledger for external side effects. A duplicate key with a matching
- * request hash is never executed twice. Started rows are intentionally not
- * auto-reclaimed because the remote side effect may have happened before a crash.
+ * PostgreSQL ledger for external side effects. It binds operations to the active
+ * task lease and fencing token. Started rows are never auto-reclaimed because
+ * the remote side effect may have happened before a process crash.
  */
 export function createPostgresSideEffectStore({ pool } = {}) {
   if (!pool || typeof pool.connect !== "function") throw new TypeError("A pg-compatible pool is required");
 
   return Object.freeze({
-    async begin({ tenantId, projectId, toolName, idempotencyKey, requestHash, taskId, fencingToken }) {
+    async begin({ tenantId, projectId, planId, taskId, workerId, toolName, idempotencyKey, requestHash, fencingToken }) {
+      validText(planId, "planId");
+      validText(taskId, "taskId");
+      validText(workerId, "workerId");
       validText(toolName, "toolName", 64);
       validText(idempotencyKey, "idempotencyKey", 256);
-      validText(taskId, "taskId", 256);
       if (typeof requestHash !== "string" || !/^[a-f0-9]{64}$/.test(requestHash)) throw new TypeError("requestHash must be a SHA-256 hex digest");
       const fence = validFence(fencingToken);
       return scoped(pool, { tenantId, projectId }, async (client, scope) => {
+        const lease = await client.query(
+          `SELECT 1 FROM scc_task_runs
+            WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4
+              AND worker_lease_owner = $5 AND fencing_token = $6
+              AND status = 'running' AND worker_lease_until > NOW()
+            FOR UPDATE`,
+          [scope.tenantId, scope.projectId, planId, taskId, workerId, fence]
+        );
+        if (!lease.rows[0]) return { status: "stale_fence" };
+
         const inserted = await client.query(
           `INSERT INTO scc_side_effect_operations
-             (tenant_id, project_id, tool_name, idempotency_key, request_hash, task_id, fencing_token, status)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, 'started')
+             (tenant_id, project_id, tool_name, idempotency_key, request_hash, plan_id, task_id, worker_id, fencing_token, status)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'started')
            ON CONFLICT (tenant_id, project_id, tool_name, idempotency_key) DO NOTHING
            RETURNING status, result_reference`,
-          [scope.tenantId, scope.projectId, toolName, idempotencyKey, requestHash, taskId, fence]
+          [scope.tenantId, scope.projectId, toolName, idempotencyKey, requestHash, planId, taskId, workerId, fence]
         );
         if (inserted.rows[0]) return { status: "acquired" };
         const existing = await client.query(
@@ -74,18 +86,27 @@ export function createPostgresSideEffectStore({ pool } = {}) {
       });
     },
 
-    async complete({ tenantId, projectId, toolName, idempotencyKey, fencingToken, resultReference = null }) {
+    async complete({ tenantId, projectId, toolName, idempotencyKey, planId, taskId, workerId, fencingToken, resultReference = null }) {
       const fence = validFence(fencingToken);
       if (resultReference !== null) validText(resultReference, "resultReference", 512);
       return scoped(pool, { tenantId, projectId }, async (client, scope) => {
         const result = await client.query(
-          `UPDATE scc_side_effect_operations
-              SET status = 'succeeded', result_reference = $6, error_code = NULL,
+          `UPDATE scc_side_effect_operations AS operation
+              SET status = 'succeeded', result_reference = $9, error_code = NULL,
                   completed_at = NOW(), updated_at = NOW()
-            WHERE tenant_id = $1 AND project_id = $2 AND tool_name = $3
-              AND idempotency_key = $4 AND fencing_token = $5 AND status = 'started'
-            RETURNING status`,
-          [scope.tenantId, scope.projectId, toolName, idempotencyKey, fence, resultReference]
+            WHERE operation.tenant_id = $1 AND operation.project_id = $2 AND operation.tool_name = $3
+              AND operation.idempotency_key = $4 AND operation.plan_id = $5 AND operation.task_id = $6
+              AND operation.worker_id = $7 AND operation.fencing_token = $8 AND operation.status = 'started'
+              AND EXISTS (
+                SELECT 1 FROM scc_task_runs AS task
+                 WHERE task.tenant_id = operation.tenant_id AND task.project_id = operation.project_id
+                   AND task.plan_id = operation.plan_id AND task.task_id = operation.task_id
+                   AND task.worker_lease_owner = operation.worker_id
+                   AND task.fencing_token = operation.fencing_token
+                   AND task.status = 'running' AND task.worker_lease_until > NOW()
+              )
+            RETURNING operation.status`,
+          [scope.tenantId, scope.projectId, toolName, idempotencyKey, planId, taskId, workerId, fence, resultReference]
         );
         return result.rowCount === 1;
       });
