@@ -1,0 +1,176 @@
+function requiredText(value, name, max = 256, min = 1) {
+  if (typeof value !== "string" || value.trim().length < min || value.length > max) {
+    throw new TypeError(name + " must be a string of " + min + "-" + max + " characters");
+  }
+  return value.trim();
+}
+
+async function scoped(pool, scope, operation) {
+  const tenantId = requiredText(scope?.tenantId, "tenantId");
+  const projectId = requiredText(scope?.projectId, "projectId");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      "SELECT set_config('scc.tenant_id', $1, true), set_config('scc.project_id', $2, true)",
+      [tenantId, projectId]
+    );
+    const value = await operation(client, { tenantId, projectId });
+    await client.query("COMMIT");
+    return value;
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch { /* preserve original */ }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+function mapPending(row) {
+  return {
+    toolName: row.tool_name,
+    idempotencyKey: row.idempotency_key,
+    planId: row.plan_id,
+    taskId: row.task_id,
+    status: row.status,
+    errorCode: row.error_code,
+    createdAt: row.created_at
+  };
+}
+
+/**
+ * Operator-facing reconciliation store.
+ * operatorId must be supplied by authenticated application context, never by a model.
+ * A task row is locked before its side-effect row to preserve the worker's lock order.
+ */
+export function createPostgresSideEffectReconciliationStore({ pool } = {}) {
+  if (!pool || typeof pool.connect !== "function") throw new TypeError("A pg-compatible pool is required");
+
+  return Object.freeze({
+    async listPending({ tenantId, projectId, limit = 50 } = {}) {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new RangeError("limit must be 1-100");
+      return scoped(pool, { tenantId, projectId }, async (client, scope) => {
+        const result = await client.query(
+          `SELECT tool_name, idempotency_key, plan_id, task_id, status, error_code, created_at
+             FROM scc_side_effect_operations
+            WHERE tenant_id = $1 AND project_id = $2
+              AND status IN ('started', 'indeterminate')
+            ORDER BY created_at ASC
+            LIMIT $3`,
+          [scope.tenantId, scope.projectId, limit]
+        );
+        return result.rows.map(mapPending);
+      });
+    },
+
+    async listEvents({ tenantId, projectId, toolName, idempotencyKey } = {}) {
+      requiredText(toolName, "toolName", 64);
+      requiredText(idempotencyKey, "idempotencyKey");
+      return scoped(pool, { tenantId, projectId }, async (client, scope) => {
+        const result = await client.query(
+          `SELECT resolution_id, outcome, operator_id, reason, evidence_reference, resolved_at
+             FROM scc_side_effect_reconciliation_events
+            WHERE tenant_id = $1 AND project_id = $2 AND tool_name = $3 AND idempotency_key = $4
+            ORDER BY resolved_at ASC`,
+          [scope.tenantId, scope.projectId, toolName, idempotencyKey]
+        );
+        return result.rows.map(row => ({
+          resolutionId: row.resolution_id,
+          outcome: row.outcome,
+          operatorId: row.operator_id,
+          reason: row.reason,
+          evidenceReference: row.evidence_reference,
+          resolvedAt: row.resolved_at
+        }));
+      });
+    },
+
+    async reconcile({
+      tenantId, projectId, planId, taskId, toolName, idempotencyKey,
+      resolutionId, outcome, operatorId, reason, evidenceReference
+    } = {}) {
+      requiredText(planId, "planId");
+      requiredText(taskId, "taskId");
+      requiredText(toolName, "toolName", 64);
+      requiredText(idempotencyKey, "idempotencyKey");
+      requiredText(resolutionId, "resolutionId", 128);
+      requiredText(operatorId, "operatorId", 128);
+      requiredText(reason, "reason", 2000, 12);
+      requiredText(evidenceReference, "evidenceReference", 512);
+      if (!["confirmed_succeeded", "confirmed_not_executed"].includes(outcome)) {
+        throw new TypeError("outcome must be confirmed_succeeded or confirmed_not_executed");
+      }
+
+      return scoped(pool, { tenantId, projectId }, async (client, scope) => {
+        // Keep lock ordering consistent with task execution: task first, operation second.
+        const task = await client.query(
+          `SELECT status, worker_lease_until
+             FROM scc_task_runs
+            WHERE tenant_id = $1 AND project_id = $2 AND plan_id = $3 AND task_id = $4
+            FOR UPDATE`,
+          [scope.tenantId, scope.projectId, planId, taskId]
+        );
+        if (!task.rows[0]) return { status: "task_not_found" };
+        if (task.rows[0].status === "running" &&
+            task.rows[0].worker_lease_until &&
+            new Date(task.rows[0].worker_lease_until).getTime() > Date.now()) {
+          return { status: "active_execution" };
+        }
+
+        const prior = await client.query(
+          `SELECT tool_name, idempotency_key, plan_id, task_id, outcome, operator_id,
+                  reason, evidence_reference
+             FROM scc_side_effect_reconciliation_events
+            WHERE tenant_id = $1 AND project_id = $2 AND resolution_id = $3`,
+          [scope.tenantId, scope.projectId, resolutionId]
+        );
+        if (prior.rows[0]) {
+          const row = prior.rows[0];
+          const same = row.tool_name === toolName && row.idempotency_key === idempotencyKey &&
+            row.plan_id === planId && row.task_id === taskId && row.outcome === outcome &&
+            row.operator_id === operatorId && row.reason === reason &&
+            row.evidence_reference === evidenceReference;
+          return { status: same ? "already_resolved" : "resolution_id_conflict" };
+        }
+
+        const operation = await client.query(
+          `SELECT request_hash, status, plan_id, task_id
+             FROM scc_side_effect_operations
+            WHERE tenant_id = $1 AND project_id = $2 AND tool_name = $3 AND idempotency_key = $4
+            FOR UPDATE`,
+          [scope.tenantId, scope.projectId, toolName, idempotencyKey]
+        );
+        const row = operation.rows[0];
+        if (!row) return { status: "operation_not_found" };
+        if (row.plan_id !== planId || row.task_id !== taskId) return { status: "task_mismatch" };
+        if (!["started", "indeterminate"].includes(row.status)) return { status: "not_reconcilable" };
+
+        const nextStatus = outcome === "confirmed_succeeded" ? "succeeded" : "retryable";
+        const update = await client.query(
+          `UPDATE scc_side_effect_operations
+              SET status = $5,
+                  result_reference = CASE WHEN $5 = 'succeeded' THEN $6 ELSE NULL END,
+                  error_code = NULL,
+                  completed_at = CASE WHEN $5 = 'succeeded' THEN NOW() ELSE NULL END,
+                  updated_at = NOW()
+            WHERE tenant_id = $1 AND project_id = $2 AND tool_name = $3
+              AND idempotency_key = $4 AND status IN ('started', 'indeterminate')
+            RETURNING status`,
+          [scope.tenantId, scope.projectId, toolName, idempotencyKey, nextStatus,
+           outcome === "confirmed_succeeded" ? evidenceReference : null]
+        );
+        if (update.rowCount !== 1) return { status: "not_reconcilable" };
+
+        await client.query(
+          `INSERT INTO scc_side_effect_reconciliation_events
+             (tenant_id, project_id, resolution_id, tool_name, idempotency_key,
+              plan_id, task_id, outcome, operator_id, reason, evidence_reference)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          [scope.tenantId, scope.projectId, resolutionId, toolName, idempotencyKey,
+           planId, taskId, outcome, operatorId, reason, evidenceReference]
+        );
+        return { status: nextStatus === "succeeded" ? "reconciled_succeeded" : "reconciled_not_executed" };
+      });
+    }
+  });
+}
