@@ -1,3 +1,5 @@
+BEGIN;
+
 -- Audited manual resolution for uncertain external side effects.
 -- Reconciliation is a human-authorized statement based on downstream evidence.
 -- A confirmed-not-executed operation becomes retryable, never auto-replayed by this migration.
@@ -25,6 +27,10 @@ CREATE TABLE IF NOT EXISTS scc_side_effect_reconciliation_events (
     REFERENCES scc_side_effect_operations (tenant_id, project_id, tool_name, idempotency_key)
 );
 
+CREATE INDEX IF NOT EXISTS idx_scc_side_effect_operations_reconciliation_pending
+  ON scc_side_effect_operations (tenant_id, project_id, created_at)
+  WHERE status IN ('started', 'indeterminate');
+
 CREATE INDEX IF NOT EXISTS idx_scc_side_effect_reconciliation_events_operation
   ON scc_side_effect_reconciliation_events
     (tenant_id, project_id, tool_name, idempotency_key, resolved_at DESC);
@@ -46,3 +52,5 @@ CREATE POLICY scc_side_effect_reconciliation_events_scope_policy
 
 -- Provision the dedicated runtime role with SELECT/INSERT on the event table.
 -- It must remain a non-owner, non-superuser role without BYPASSRLS.
+
+COMMIT;
