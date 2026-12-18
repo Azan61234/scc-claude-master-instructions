@@ -5,14 +5,15 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createPostgresSideEffectStore } from "../src/postgres-side-effect-store.mjs";
+import { getIntegrationTestConfig } from "./integration-test-config.mjs";
 
-const enabled = Boolean(process.env.SCC_PG_ADMIN_URL && process.env.SCC_PG_APP_URL);
+const integrationConfig = getIntegrationTestConfig();
 test("PostgreSQL side-effect ledger enforces tenant RLS, active fencing and idempotency", {
-  skip: !enabled && "Set SCC_PG_ADMIN_URL and SCC_PG_APP_URL to the disposable scc_test database"
+  skip: !integrationConfig && "Local unit-test run: set SCC_PG_ADMIN_URL and SCC_PG_APP_URL to opt into disposable integration tests"
 }, async () => {
   const { Pool } = await import("pg");
-  const admin = new Pool({ connectionString: process.env.SCC_PG_ADMIN_URL });
-  const app = new Pool({ connectionString: process.env.SCC_PG_APP_URL });
+  const admin = new Pool({ connectionString: integrationConfig.pgAdminUrl });
+  const app = new Pool({ connectionString: integrationConfig.pgAppUrl });
   try {
     const database = await admin.query("SELECT current_database() AS name");
     assert.equal(database.rows[0].name, "scc_test", "integration tests require the disposable scc_test database");
