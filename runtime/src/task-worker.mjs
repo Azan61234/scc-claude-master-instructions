@@ -1,3 +1,4 @@
+import { classifyTaskFailure, calculateRetryDelay } from "./retry-policy.mjs";
 const REQUIRED = ["tenantId", "projectId", "planId", "taskId", "idempotencyKey"];
 
 function validateMessage(message) {
@@ -65,8 +66,7 @@ function startLeaseHeartbeat({ taskStore, scope, workerId, fencingToken, leaseMs
  */
 export function createTaskWorker({
   queue, taskStore, workerId, executeTask, leaseMs = 60_000,
-  heartbeatIntervalMs = Math.floor(leaseMs / 3)
-} = {}) {
+  heartbeatIntervalMs = Math.floor(leaseMs / 3),\n  retryBaseDelayMs = 1000, retryMaxDelayMs = 300_000, retryJitterRatio = 0.2, retryRandom = Math.random\n} = {}) {
   if (typeof queue?.ack !== "function") throw new TypeError("queue.ack is required");
   if (typeof taskStore?.claim !== "function" || typeof taskStore?.finish !== "function" ||
       typeof taskStore?.get !== "function") {
@@ -128,7 +128,7 @@ export function createTaskWorker({
         if (signal?.aborted || controller.signal.aborted) terminalStatus = "cancelled";
       } catch (error) {
         terminalStatus = signal?.aborted || controller.signal.aborted ? "cancelled" : "failed";
-        errorCode = typeof error?.code === "string" ? error.code.slice(0, 100) : "TASK_EXECUTION_FAILED";
+        errorCode = typeof error?.code === "string" ? error.code.slice(0, 100) : "TASK_EXECUTION_FAILED";\n        failureCategory = classifyTaskFailure(error);
       } finally {
         await heartbeat.stop();
         signal?.removeEventListener("abort", forwardAbort);
