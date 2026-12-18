@@ -72,4 +72,4 @@ jobs:
         run: npm install --no-save --package-lock=false pg@8.16.3 redis@5.8.2
       - name: Run unit and PostgreSQL/Redis integration tests
         working-directory: runtime
-        run: node --test test/*.test.mjs
+        run: node --test --test-concurrency=1 test/*.test.mjs
