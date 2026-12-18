@@ -88,6 +88,8 @@ test("write tools require approval bound to the exact payload and durable side-e
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
     effect: "write", target: "test-system", supportsIdempotency: true,
     execute: async () => { calls += 1; return "updated"; } }]);
+  assert.equal(registry.get("update_record").execute, undefined,
+    "public registry lookup must not expose a raw write adapter");
   const toolCall = { name: "update_record", input: { id: "42" } };
   const pending = await dispatchToolCall({ toolCall, registry, allowedTools: ["update_record"] });
   assert.equal(pending.status, "approval_required");
