@@ -39,7 +39,6 @@ test("PostgreSQL RLS + Redis Streams recover a publish-before-mark crash without
       END $$;
     `);
     await admin.query("ALTER ROLE scc_runtime_test PASSWORD 'scc_runtime_test' NOBYPASSRLS");
-    await admin.query("GRANT CONNECT ON DATABASE scc_test TO scc_runtime_test");
     await admin.query("GRANT USAGE ON SCHEMA public TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE, DELETE ON scc_task_runs, scc_task_outbox TO scc_runtime_test");
     await admin.query("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO scc_runtime_test");
@@ -57,6 +56,8 @@ test("PostgreSQL RLS + Redis Streams recover a publish-before-mark crash without
     ]);
     assert.equal(claimA.length + claimB.length, 1, "SKIP LOCKED must prevent two relay owners claiming one row");
     assert.equal(new Set([...claimA, ...claimB].map(row => String(row.id))).size, 1);
+    const claimOwner = claimA.length ? ownerA : ownerB;
+    await outbox.release({ tenantId, projectId, id: (claimA[0] ?? claimB[0]).id, ownerToken: claimOwner });
 
     await outbox.enqueue({
       tenantId, projectId, planId: "plan-2", taskId: "crash-recovery",
