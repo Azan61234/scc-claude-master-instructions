@@ -78,7 +78,7 @@ test("PostgreSQL RLS + Redis Streams recover a publish-before-mark crash without
 
     const events = await redis.xRange(stream, "-", "+");
     const duplicate = events.filter(event => event.message.idempotencyKey === "integration:crash");
-    assert.equal(duplicate.length, 2, "publish-before-mark recovery is at-least-once and may duplicate");
+    assert.equal(duplicate.length, 2, `publish-before-mark recovery is at-least-once and may duplicate; events=${JSON.stringify(events)}`);
     assert.equal(new Set(duplicate.map(event => event.message.idempotencyKey)).size, 1);
 
     const otherTenant = await outbox.claim({
