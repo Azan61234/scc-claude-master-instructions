@@ -154,9 +154,17 @@ export function createPostgresSideEffectReconciliationStore({ pool } = {}) {
         if (row.plan_id !== planId || row.task_id !== taskId) return { status: "task_mismatch" };
         if (!["started", "indeterminate"].includes(row.status)) return { status: "not_reconcilable" };
 
-        if (outcome === "confirmed_not_executed") {
-          if (task.rows[0].status === "succeeded") return { status: "task_already_succeeded" };
-          if (task.rows[0].status === "dead_lettered") return { status: "task_dead_lettered" };
+        if (outcome === "confirmed_not_executed" && task.rows[0].status === "succeeded") {
+          return { status: "task_already_succeeded" };
+        }
+        if (outcome === "confirmed_not_executed" && task.rows[0].status === "dead_lettered") {
+          return { status: "task_dead_lettered" };
+        }
+
+        // A confirmed success also requeues a non-terminal task so its next worker
+        // can consume the stored result and continue without repeating the remote write.
+        // Never revive already-succeeded or dead-lettered tasks.
+        if (!["succeeded", "dead_lettered"].includes(task.rows[0].status)) {
           if (!["queued", "running", "failed", "cancelled"].includes(task.rows[0].status)) {
             return { status: "task_state_not_recoverable" };
           }
