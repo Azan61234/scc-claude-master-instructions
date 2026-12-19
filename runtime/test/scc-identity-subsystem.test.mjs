@@ -99,7 +99,7 @@ test("composition root rejects forged MFA session and challenge contexts", async
       type: "scc_authenticated_session",
       subject: "human-1",
       sessionId: "forged-session",
-      sessionCredential: "forged-opaque-session",
+      sessionCredential: "scc1.session-v1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
       recentPasswordAuthentication: true
     }
   }), null);
