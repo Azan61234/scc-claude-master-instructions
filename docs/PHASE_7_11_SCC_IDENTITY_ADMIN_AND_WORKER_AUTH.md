@@ -27,3 +27,5 @@
 3. Add admin UI/workflows for invitations, role assignment, MFA policy and recovery.
 4. Add automated credential rotation, expiry alerts, suspicious-login monitoring and incident response.
 5. Finish session rotation/idle timeout, secret-manager deployment, threat modelling, backup/restore and production deployment validation.
+
+Pending invitations are retryable after delivery failures: the store reuses an existing passwordless principal only when the requested project membership is active and the role matches, rotates setup/verification tokens, skips verification for an already-verified address, and records an invitation-resend audit event.
