@@ -158,6 +158,7 @@ function fixture({ denyRateLimit = false, rateLimitUnavailable = false } = {}) {
 test("invitation delivery can be retried idempotently without creating a duplicate human", async () => {
   const f = fixture();
   const email = "retry.invite@example.test";
+  const originalUserCount = f.users.size;
   f.failInvitationOnce();
   await assert.rejects(f.service.inviteUser({
     email, tenantId: "tenant-a", projectId: "project-a",
@@ -170,7 +171,7 @@ test("invitation delivery can be retried idempotently without creating a duplica
   });
   assert.equal(resent.principalId, firstPrincipal);
   assert.equal(resent.status, "invitation_resent");
-  assert.equal(f.users.size, 3);
+  assert.equal(f.users.size, originalUserCount + 1);
   assert.equal(f.sent.filter(message => message.type === "invitation").length, 1);
 });
 
