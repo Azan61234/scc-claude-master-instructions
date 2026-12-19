@@ -100,6 +100,9 @@ test("composition root rejects missing infrastructure, key purposes and invalid 
   assert.throws(() => createSccIdentitySubsystem({
     ...f.config, publicOrigin: "http://example.com"
   }), /exact HTTPS origin/);
+  assert.throws(() => createSccIdentitySubsystem({
+    ...f.config, publicOrigin: "https://api.sapphire-cc.com"
+  }), /included in the exact allowedOrigins/);
 });
 
 test("composition preflight rejects reused key material across cryptographic purposes", async () => {
