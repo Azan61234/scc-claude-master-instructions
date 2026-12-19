@@ -34,6 +34,7 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
     await admin.query("GRANT SELECT, INSERT ON scc_principals, scc_human_users TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_auth_sessions TO scc_runtime_test");
     await admin.query("GRANT SELECT ON scc_role_permissions, scc_tenants TO scc_runtime_test");
+    await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_mfa_factors, scc_mfa_recovery_codes TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_security_audit_events TO scc_runtime_test");
 
     const role = await app.query("SELECT current_user, r.rolsuper, r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user");
@@ -124,6 +125,48 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
       actorPrincipalId: repositoryPrincipal, tenantId: tenantA, projectId: projectA,
       eventType: "identity.session.created", outcome: "success"
     });
+
+    const factorId = "totp-" + suffix;
+    assert.equal(await identityStore.createTotpFactor({
+      factorId, principalId: repositoryPrincipal,
+      secretCiphertext: Buffer.alloc(32, 6), encryptionKeyId: "mfa-v1"
+    }), true);
+    const pendingFactor = await identityStore.findTotpFactor({
+      principalId: repositoryPrincipal, factorId
+    });
+    assert.equal(pendingFactor.verifiedAt, null);
+    assert.equal(await identityStore.activateTotpFactor({
+      principalId: repositoryPrincipal, factorId, timeStep: 100
+    }), true);
+    assert.equal(await identityStore.consumeTotpStep({
+      principalId: repositoryPrincipal, factorId, timeStep: 100
+    }), false, "the same TOTP step must not be accepted twice");
+    assert.equal(await identityStore.consumeTotpStep({
+      principalId: repositoryPrincipal, factorId, timeStep: 101
+    }), true);
+
+    const recoveryCodes = Array.from({ length: 8 }, (_, index) => ({
+      codeHash: (index + 1).toString(16).padStart(64, "0"),
+      keyId: "recovery-v1"
+    }));
+    assert.equal(await identityStore.replaceRecoveryCodes({
+      principalId: repositoryPrincipal, codes: recoveryCodes
+    }), true);
+    assert.equal(await identityStore.consumeRecoveryCode({
+      principalId: repositoryPrincipal, codeHash: recoveryCodes[0].codeHash,
+      keyId: recoveryCodes[0].keyId
+    }), true);
+    assert.equal(await identityStore.consumeRecoveryCode({
+      principalId: repositoryPrincipal, codeHash: recoveryCodes[0].codeHash,
+      keyId: recoveryCodes[0].keyId
+    }), false, "recovery codes must be single-use");
+    assert.equal(await identityStore.disableTotpFactor({
+      principalId: repositoryPrincipal, factorId
+    }), true);
+    assert.equal(await identityStore.findTotpFactor({
+      principalId: repositoryPrincipal, factorId
+    }), null);
+
     assert.equal(await identityStore.revokeSession({
       sessionHash, keyId: "test-session-key-v1"
     }), true);
