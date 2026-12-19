@@ -6,7 +6,8 @@
 - Invitation requires identity:invite in the exact project. The assigned role's permissions must be a subset of the inviter's live project permissions.
 - Invitation emails contain separate one-time password-setup and email-verification links.
 - Sensitive account actions support password reauthentication with account/IP throttling.
-- MFA enrollment, confirmation, recovery-code rotation and factor disable routes require an authenticated session and CSRF protection; sensitive actions require current-password reauthentication.
+- MFA enrollment, confirmation, recovery-code rotation and factor disable routes require an authenticated session and CSRF protection; each sensitive action requires current-password reauthentication and passes a server-derived session context to the guarded MFA service.
+- MFA login verification uses a separate short-lived password-verified challenge context; the MFA authorization callback must revalidate the challenge against PostgreSQL before allowing TOTP or recovery-code verification.
 - Activating TOTP enables mandatory MFA and revokes all existing sessions so the next login must complete the MFA challenge.
 - MFA policy changes require identity:manage in the target project, are rechecked in PostgreSQL, revoke the target's sessions and create audit events.
 - A user cannot disable a factor while MFA is mandatory. An authorized project administrator must first change the policy.
