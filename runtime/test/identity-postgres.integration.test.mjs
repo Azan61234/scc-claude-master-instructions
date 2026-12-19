@@ -200,10 +200,12 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
            ('scc_auth_sessions', 'key_id'),
            ('scc_mfa_factors', 'secret_ciphertext'),
            ('scc_mfa_factors', 'encryption_key_id'),
+           ('scc_mfa_factors', 'last_totp_step'),
+           ('scc_mfa_recovery_codes', 'key_id'),
            ('scc_service_credentials', 'credential_hash'),
            ('scc_service_credentials', 'expires_at')
          )`);
-    assert.equal(constraints.rows.length, 6, "session, MFA encryption and service credential fields must exist");
+    assert.equal(constraints.rows.length, 8, "session, MFA replay/encryption and service credential fields must exist");
   } finally {
     await app.end();
     await admin.end();
