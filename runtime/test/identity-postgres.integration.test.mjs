@@ -229,6 +229,9 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
       principalId: repositoryPrincipal, codeHash: recoveryCodes[0].codeHash,
       keyId: recoveryCodes[0].keyId
     }), false, "recovery codes must be single-use");
+    assert.equal(await identityStore.setMfaRequired({
+      principalId: repositoryPrincipal, required: false
+    }), true);
     assert.equal(await identityStore.disableTotpFactor({
       principalId: repositoryPrincipal, factorId
     }), true);
