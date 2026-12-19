@@ -236,6 +236,151 @@ export function createPostgresIdentityStore({ pool } = {}) {
       });
     },
 
+    async createTotpFactor({ factorId, principalId, secretCiphertext, encryptionKeyId } = {}) {
+      const factor = requiredText(factorId, "factorId", 128);
+      const principal = requiredText(principalId, "principalId", 128);
+      const keyId = requiredText(encryptionKeyId, "encryptionKeyId", 128);
+      if (!(Buffer.isBuffer(secretCiphertext) || secretCiphertext instanceof Uint8Array)) {
+        throw new TypeError("secretCiphertext must be a byte buffer");
+      }
+      const ciphertext = Buffer.from(secretCiphertext);
+      if (ciphertext.length < 29 || ciphertext.length > 256) throw new RangeError("secretCiphertext has an invalid length");
+      const result = await pool.query(
+        `INSERT INTO scc_mfa_factors
+           (factor_id, principal_id, factor_type, secret_ciphertext, encryption_key_id)
+         SELECT $1, u.principal_id, 'totp', $3, $4
+           FROM scc_human_users u
+           JOIN scc_principals p ON p.principal_id = u.principal_id
+          WHERE u.principal_id = $2 AND p.status = 'active'
+         RETURNING factor_id`,
+        [factor, principal, ciphertext, keyId]
+      );
+      return result.rowCount === 1;
+    },
+
+    async findTotpFactor({ principalId, factorId } = {}) {
+      const principal = requiredText(principalId, "principalId", 128);
+      const factor = requiredText(factorId, "factorId", 128);
+      const result = await pool.query(
+        `SELECT factor_id, principal_id, secret_ciphertext, encryption_key_id,
+                verified_at, last_totp_step
+           FROM scc_mfa_factors
+          WHERE principal_id = $1 AND factor_id = $2
+            AND factor_type = 'totp' AND disabled_at IS NULL
+          LIMIT 1`,
+        [principal, factor]
+      );
+      const row = result.rows[0];
+      if (!row) return null;
+      return Object.freeze({
+        factorId: row.factor_id,
+        principalId: row.principal_id,
+        secretCiphertext: row.secret_ciphertext,
+        encryptionKeyId: row.encryption_key_id,
+        verifiedAt: row.verified_at,
+        lastTotpStep: row.last_totp_step === null ? null : Number(row.last_totp_step)
+      });
+    },
+
+    async activateTotpFactor({ principalId, factorId, timeStep, verifiedAt = new Date() } = {}) {
+      const principal = requiredText(principalId, "principalId", 128);
+      const factor = requiredText(factorId, "factorId", 128);
+      if (!Number.isSafeInteger(timeStep) || timeStep < 0) throw new TypeError("timeStep must be a non-negative safe integer");
+      const at = validDate(verifiedAt, "verifiedAt");
+      const result = await pool.query(
+        `UPDATE scc_mfa_factors SET verified_at = $4, last_totp_step = $3
+          WHERE principal_id = $1 AND factor_id = $2
+            AND factor_type = 'totp' AND disabled_at IS NULL
+            AND verified_at IS NULL
+            AND (last_totp_step IS NULL OR last_totp_step < $3)
+          RETURNING factor_id`,
+        [principal, factor, timeStep, at]
+      );
+      return result.rowCount === 1;
+    },
+
+    async consumeTotpStep({ principalId, factorId, timeStep } = {}) {
+      const principal = requiredText(principalId, "principalId", 128);
+      const factor = requiredText(factorId, "factorId", 128);
+      if (!Number.isSafeInteger(timeStep) || timeStep < 0) throw new TypeError("timeStep must be a non-negative safe integer");
+      const result = await pool.query(
+        `UPDATE scc_mfa_factors SET last_totp_step = $3
+          WHERE principal_id = $1 AND factor_id = $2
+            AND factor_type = 'totp' AND disabled_at IS NULL
+            AND verified_at IS NOT NULL
+            AND (last_totp_step IS NULL OR last_totp_step < $3)
+          RETURNING factor_id`,
+        [principal, factor, timeStep]
+      );
+      return result.rowCount === 1;
+    },
+
+    async disableTotpFactor({ principalId, factorId, disabledAt = new Date() } = {}) {
+      const principal = requiredText(principalId, "principalId", 128);
+      const factor = requiredText(factorId, "factorId", 128);
+      const at = validDate(disabledAt, "disabledAt");
+      const result = await pool.query(
+        `UPDATE scc_mfa_factors SET disabled_at = $3
+          WHERE principal_id = $1 AND factor_id = $2
+            AND factor_type = 'totp' AND disabled_at IS NULL
+          RETURNING factor_id`,
+        [principal, factor, at]
+      );
+      return result.rowCount === 1;
+    },
+
+    async replaceRecoveryCodes({ principalId, codes } = {}) {
+      const principal = requiredText(principalId, "principalId", 128);
+      if (!Array.isArray(codes) || codes.length < 8 || codes.length > 20) {
+        throw new RangeError("codes must contain between 8 and 20 recovery codes");
+      }
+      const normalized = codes.map((code, index) => ({
+        digest: validDigest(code?.codeHash, "codes[" + index + "].codeHash"),
+        keyId: requiredText(code?.keyId, "codes[" + index + "].keyId", 128)
+      }));
+      if (new Set(normalized.map(code => code.digest)).size !== normalized.length) {
+        throw new TypeError("recovery code digests must be unique");
+      }
+      return transaction(pool, async client => {
+        const factor = await client.query(
+          `SELECT factor_id FROM scc_mfa_factors
+            WHERE principal_id = $1 AND factor_type = 'totp'
+              AND verified_at IS NOT NULL AND disabled_at IS NULL
+            LIMIT 1 FOR UPDATE`,
+          [principal]
+        );
+        if (factor.rowCount !== 1) return false;
+        await client.query(
+          "UPDATE scc_mfa_recovery_codes SET consumed_at = NOW() WHERE principal_id = $1 AND consumed_at IS NULL",
+          [principal]
+        );
+        for (const code of normalized) {
+          await client.query(
+            `INSERT INTO scc_mfa_recovery_codes
+               (recovery_code_hash, key_id, principal_id)
+             VALUES ($1, $2, $3)`,
+            [code.digest, code.keyId, principal]
+          );
+        }
+        return true;
+      });
+    },
+
+    async consumeRecoveryCode({ principalId, codeHash, keyId, consumedAt = new Date() } = {}) {
+      const principal = requiredText(principalId, "principalId", 128);
+      const digest = validDigest(codeHash, "codeHash");
+      const key = requiredText(keyId, "keyId", 128);
+      const at = validDate(consumedAt, "consumedAt");
+      const result = await pool.query(
+        `UPDATE scc_mfa_recovery_codes SET consumed_at = $4
+          WHERE principal_id = $1 AND recovery_code_hash = $2
+            AND key_id = $3 AND consumed_at IS NULL
+          RETURNING recovery_code_hash`,
+        [principal, digest, key, at]
+      );
+      return result.rowCount === 1;
+    },
+
     async recordSecurityEvent({
       eventId, actorPrincipalId = null, tenantId = null, projectId = null,
       eventType, outcome, correlationId = null, metadata = {}
