@@ -660,7 +660,7 @@ export function createPostgresIdentityStore({ pool } = {}) {
           "JOIN scc_role_permissions rp ON rp.role_id = m.role_id " +
           "WHERE m.principal_id = $1 AND m.tenant_id = $2 AND m.project_id = $3 " +
           "AND m.status = 'active' AND p.status = 'active' " +
-          "AND rp.permission_id = 'identity:manage' LIMIT 1 FOR SHARE OF m, rp",
+          "AND rp.permission_id = 'identity:manage' LIMIT 1 FOR SHARE OF m",
           [actor, tenant, project]
         );
         if (authorized.rowCount !== 1) return null;
@@ -729,7 +729,7 @@ export function createPostgresIdentityStore({ pool } = {}) {
           "JOIN scc_human_users hu ON hu.principal_id = m.principal_id " +
           "JOIN scc_role_permissions rp ON rp.role_id = m.role_id " +
           "WHERE m.principal_id = $1 AND m.tenant_id = $2 AND m.project_id = $3 " +
-          "AND m.status = 'active' AND p.status = 'active' FOR SHARE OF m, rp",
+          "AND m.status = 'active' AND p.status = 'active' FOR SHARE OF m",
           [actor, tenant, project]
         );
         const granted = new Set(permissions.rows.map(row => row.permission_id));
@@ -838,7 +838,7 @@ export function createPostgresIdentityStore({ pool } = {}) {
           "JOIN scc_human_users hu ON hu.principal_id = m.principal_id " +
           "JOIN scc_role_permissions rp ON rp.role_id = m.role_id " +
           "WHERE m.principal_id = $1 AND m.tenant_id = $2 AND m.project_id = $3 " +
-          "AND m.status = 'active' AND p.status = 'active' AND rp.permission_id = 'identity:manage' LIMIT 1 FOR SHARE OF m, rp",
+          "AND m.status = 'active' AND p.status = 'active' AND rp.permission_id = 'identity:manage' LIMIT 1 FOR SHARE OF m",
           [actor, tenant, project]
         );
         if (authorized.rowCount !== 1) return false;
