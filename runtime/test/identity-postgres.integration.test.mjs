@@ -1,0 +1,118 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
+import { getIntegrationTestConfig } from "./integration-test-config.mjs";
+
+const config = getIntegrationTestConfig();
+
+test("SCC identity schema enforces tenant RLS and append-only security audit", {
+  skip: !config && "Local unit-test run: set SCC_PG_ADMIN_URL and SCC_PG_APP_URL to opt into disposable PostgreSQL integration tests"
+}, async () => {
+  const { Pool } = await import("pg");
+  const admin = new Pool({ connectionString: config.pgAdminUrl });
+  const app = new Pool({ connectionString: config.pgAppUrl });
+  try {
+    const database = await admin.query("SELECT current_database() AS name");
+    assert.equal(database.rows[0].name, "scc_test", "identity integration tests require disposable scc_test");
+
+    const here = dirname(fileURLToPath(import.meta.url));
+    const migration = await readFile(resolve(here, "../migrations/010_scc_identity_core.sql"), "utf8");
+    await admin.query(migration);
+
+    await admin.query(`DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'scc_runtime_test') THEN
+        CREATE ROLE scc_runtime_test LOGIN PASSWORD 'scc_runtime_test' NOSUPERUSER NOBYPASSRLS;
+      END IF;
+    END $$`);
+    await admin.query("ALTER ROLE scc_runtime_test PASSWORD 'scc_runtime_test' NOSUPERUSER NOBYPASSRLS");
+    await admin.query("GRANT USAGE ON SCHEMA public TO scc_runtime_test");
+    await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_projects, scc_tenant_memberships TO scc_runtime_test");
+    await admin.query("GRANT SELECT, INSERT ON scc_security_audit_events TO scc_runtime_test");
+
+    const role = await app.query("SELECT current_user, r.rolsuper, r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user");
+    assert.equal(role.rows[0]?.current_user, "scc_runtime_test");
+    assert.equal(role.rows[0]?.rolsuper, false);
+    assert.equal(role.rows[0]?.rolbypassrls, false);
+
+    const suffix = randomUUID();
+    const principal = "human-" + suffix;
+    const tenantA = "tenant-a-" + suffix;
+    const tenantB = "tenant-b-" + suffix;
+    const projectA = "project-a-" + suffix;
+    const projectB = "project-b-" + suffix;
+    const roleId = "member-" + suffix;
+
+    await admin.query("INSERT INTO scc_principals (principal_id, principal_type) VALUES ($1, 'human')", [principal]);
+    await admin.query(
+      "INSERT INTO scc_human_users (principal_id, email_normalized, password_hash) VALUES ($1, $2, $3)",
+      [principal, "user-" + suffix + "@example.test", "$argon2id$test-placeholder-hash"]
+    );
+    for (const tenant of [tenantA, tenantB]) {
+      await admin.query("INSERT INTO scc_tenants (tenant_id, display_name) VALUES ($1, $1)", [tenant]);
+    }
+    await admin.query(
+      "INSERT INTO scc_projects (tenant_id, project_id, display_name) VALUES ($1, $2, $2), ($3, $4, $4)",
+      [tenantA, projectA, tenantB, projectB]
+    );
+    await admin.query("INSERT INTO scc_roles (role_id, role_name) VALUES ($1, $2)", [roleId, roleId]);
+    await admin.query(
+      "INSERT INTO scc_tenant_memberships (tenant_id, project_id, principal_id, role_id) VALUES ($1, $2, $3, $4), ($5, $6, $3, $4)",
+      [tenantA, projectA, principal, roleId, tenantB, projectB]
+    );
+
+    await app.query("BEGIN");
+    await app.query(
+      "SELECT set_config('scc.tenant_id', $1, true), set_config('scc.project_id', $2, true)",
+      [tenantA, projectA]
+    );
+    const memberships = await app.query(
+      "SELECT tenant_id, project_id FROM scc_tenant_memberships WHERE principal_id = $1",
+      [principal]
+    );
+    assert.deepEqual(memberships.rows, [{ tenant_id: tenantA, project_id: projectA }]);
+    const projects = await app.query("SELECT tenant_id, project_id FROM scc_projects");
+    assert.deepEqual(projects.rows, [{ tenant_id: tenantA, project_id: projectA }]);
+    await app.query(
+      "INSERT INTO scc_security_audit_events (event_id, actor_principal_id, tenant_id, project_id, event_type, outcome) VALUES ($1, $2, $3, $4, 'login', 'success')",
+      ["event-" + suffix, principal, tenantA, projectA]
+    );
+    await app.query("COMMIT");
+
+    await assert.rejects(
+      app.query("UPDATE scc_security_audit_events SET outcome = 'failure' WHERE event_id = $1", ["event-" + suffix]),
+      /append-only/
+    );
+
+    await app.query("BEGIN");
+    await app.query(
+      "SELECT set_config('scc.tenant_id', $1, true), set_config('scc.project_id', $2, true)",
+      [tenantB, projectB]
+    );
+    const isolated = await app.query(
+      "SELECT tenant_id, project_id FROM scc_tenant_memberships WHERE principal_id = $1",
+      [principal]
+    );
+    assert.deepEqual(isolated.rows, [{ tenant_id: tenantB, project_id: projectB }]);
+    await app.query("COMMIT");
+
+    const constraints = await admin.query(`
+      SELECT table_name, column_name
+        FROM information_schema.columns
+       WHERE table_schema = 'public'
+         AND (table_name, column_name) IN (
+           ('scc_auth_sessions', 'session_hash'),
+           ('scc_auth_sessions', 'key_id'),
+           ('scc_mfa_factors', 'secret_ciphertext'),
+           ('scc_mfa_factors', 'encryption_key_id'),
+           ('scc_service_credentials', 'credential_hash'),
+           ('scc_service_credentials', 'expires_at')
+         )`);
+    assert.equal(constraints.rows.length, 6, "session, MFA encryption and service credential fields must exist");
+  } finally {
+    await app.end();
+    await admin.end();
+  }
+});
