@@ -74,7 +74,9 @@ export function equalTokenDigests(left, right) {
  * and no Domain attribute. HTTPS is mandatory; clear it on logout with max-age=0.
  */
 export function buildSessionCookie(token, { maxAgeSeconds = 60 * 60 * 8, clear = false } = {}) {
-  if (typeof token !== "string" || !parseToken(token)) throw new TypeError("token is not a valid SCC opaque token");
+  if (!clear && (typeof token !== "string" || !parseToken(token))) {
+    throw new TypeError("token is not a valid SCC opaque token");
+  }
   if (!Number.isInteger(maxAgeSeconds) || maxAgeSeconds < 0 || maxAgeSeconds > 31_536_000) {
     throw new RangeError("maxAgeSeconds must be between 0 and one year");
   }
