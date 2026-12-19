@@ -188,8 +188,12 @@ export function createSccIdentitySubsystem({
     }
     const totpKey = await keyring.getKey(totpEncryptionKeyId);
     if (totpKey.length !== 32) throw new Error("TOTP encryption key must be exactly 32 bytes");
-    await pool.query("SELECT 1");
-    await redisClient.eval("return 1", { keys: [], arguments: [] });
+    const databaseProbe = await pool.query("SELECT 1");
+    if (!Array.isArray(databaseProbe?.rows) || databaseProbe.rows.length !== 1) {
+      throw new Error("PostgreSQL startup preflight returned an invalid response");
+    }
+    const redisProbe = await redisClient.eval("return 1", { keys: [], arguments: [] });
+    if (Number(redisProbe) !== 1) throw new Error("Redis startup preflight returned an invalid response");
     const dummyHash = await passwordHasher.hash("SCC identity startup preflight passphrase");
     if (passwordHasher.needsRehash(dummyHash)) {
       throw new Error("Argon2id preflight hash does not match the configured policy");
@@ -203,7 +207,10 @@ export function createSccIdentitySubsystem({
       keyId: encrypted.keyId, ciphertext: encrypted.ciphertext
     });
     if (decrypted !== secret) throw new Error("TOTP encryption preflight mismatch");
-    if (typeof mailTransport.verify === "function") await mailTransport.verify();
+    if (typeof mailTransport.verify === "function") {
+      const mailReady = await mailTransport.verify();
+      if (mailReady !== true) throw new Error("Transactional mail transport verification failed");
+    }
     return Object.freeze({
       database: true, redis: true, keyVersions: keys.length,
       argon2id: true, totpEncryption: true,
