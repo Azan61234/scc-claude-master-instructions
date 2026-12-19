@@ -155,3 +155,6 @@ Tests use an injected fake fetch implementation and cover host/method/header pin
 
 - scc-node-http-adapter.mjs bridges the Fetch-compatible auth handler into an existing Node http.Server, strips hop-by-hop/Host headers, and injects only a proxy-validated client IP. It does not start a server or configure TLS.
 - See Phase 7.13 for the trusted proxy and mounting contract.
+
+- scc-identity-subsystem.mjs composes all SCC-owned identity services, guards and handlers from injected infrastructure. Its preflight checks PostgreSQL, Redis, distinct allowlisted cryptographic keys, Argon2id, TOTP encryption and optional SMTP transport verification. It never starts a listener or reads .env files.
+- See Phase 7.14 for the startup and deployment contract.
