@@ -33,7 +33,7 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_projects, scc_tenant_memberships TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT ON scc_principals, scc_human_users TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_auth_sessions TO scc_runtime_test");
-    await admin.query("GRANT SELECT ON scc_role_permissions TO scc_runtime_test");
+    await admin.query("GRANT SELECT ON scc_role_permissions, scc_tenants TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_security_audit_events TO scc_runtime_test");
 
     const role = await app.query("SELECT current_user, r.rolsuper, r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user");
