@@ -45,6 +45,30 @@ A model tool-use block is returned as `tool_calls_pending`. It is not automatica
 
 See [Phase 7.5 unified write pipeline](../docs/PHASE_7_5_UNIFIED_WRITE_PIPELINE.md).
 
+## SCC-owned password hashing
+
+- The runtime exposes `createArgon2PasswordHasher` in `src/argon2-password-hasher.mjs`.
+- Install the optional native peer with `npm install argon2@0.45.3`, then pass the imported package module to the adapter.
+- Argon2id is fixed as the only accepted variant. The current baseline is 64 MiB memory, 3 iterations, 4 lanes and a 32-byte output.
+- Benchmark the parameters on the actual deployment hardware and cap concurrent password verifications to prevent memory-exhaustion attacks. Do not expose raw password hashing as an agent tool.
+- CI installs the pinned package and runs a real native hash/verify test in addition to the adapter unit tests.
+
+```js
+import argon2 from "argon2";
+import { createArgon2PasswordHasher } from "./src/argon2-password-hasher.mjs";
+
+const passwordHasher = createArgon2PasswordHasher({ argon2 });
+```
+
+## SCC secret keyring and MFA seed protection
+
+- `createSccSecretKeyring` adapts the existing allowlisted `createSecretProvider` interface. Map stable key IDs to distinct uppercase secret names and provide canonical base64url-encoded random key material (32-64 bytes).
+- Key material is cached in process and returned as copies. Key rotation uses a new key ID and secret name; retain old versions until sessions/tokens/factors using them have expired or been re-encrypted.
+- `createTotpSecretCipher` uses Node AES-256-GCM and binds encrypted TOTP seed data to the principal and factor IDs. Only ciphertext and key ID belong in PostgreSQL.
+- `createTotpProvider` wraps pinned `otplib@13.6.0` and the Node crypto plugin; `createMfaService` implements enrollment, replay-safe verification, single-use recovery codes and atomic factor disable/session revocation.
+- `createRedisRateLimiter` provides atomic shared fixed-window limits and fails closed on Redis errors. MFA operations require this distributed limiter; password-login throttling and route-level IP/account policies still need to be wired.
+- Recent-password reauthentication, mandatory privileged-user MFA policy and HTTP route integration remain required before production.
+
 ## Production approvals
 
 - createPostgresApprovalStore provides a tenant/project-scoped durable request, independent decision, one-time consumption and append-only audit lifecycle.
