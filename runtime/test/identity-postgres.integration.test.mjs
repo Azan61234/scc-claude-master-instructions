@@ -266,6 +266,8 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
       recoveryKeyring: mfaKeyring,
       recoveryKeyId: "recovery-v1",
       rateLimiter: { async consume() { return { allowed: true }; } },
+      authorize: async ({ principalId, authContext }) => authContext?.subject === principalId,
+      requireRecentAuthentication: async ({ principalId, authContext }) => authContext?.subject === principalId && authContext?.recent === true,
       now: () => mfaNow
     });
     const enrollment = await mfaService.beginTotpEnrollment({
