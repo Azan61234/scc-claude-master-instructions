@@ -35,8 +35,9 @@ The test uses placeholder password-hash data only to verify schema constraints; 
 - `scc-secret-keyring.mjs` adapts the existing allowlisted secret-provider boundary into a versioned keyring. It requires canonical base64url 32-64 byte keys, caches them in process and has no environment-variable fallback.
 - `totp-secret-cipher.mjs` encrypts TOTP seeds with AES-256-GCM, binding ciphertext to principal and factor IDs as authenticated data. Key IDs preserve decryption across key rotation; plaintext seeds are never stored.
 - `totp-provider.mjs` wraps pinned `otplib@13.6.0` with the Node crypto plugin and fixes interoperable SHA-1/6-digit/30-second settings. It uses the library's time-step replay guard.
-- `mfa-service.mjs` implements TOTP enrollment confirmation, second-factor verification, one-time recovery-code issuance/consumption and factor disable. Disabling a factor atomically revokes all sessions and remaining recovery codes.
-- Unit and disposable-PostgreSQL integration tests cover repository transactions, session revocation, tenant/project RLS, inactive tenant/project denial, permission resolution, audit immutability, cookie attributes, key rotation, native Argon2id, real otplib TOTP, replay rejection and recovery-code single use.
+- `mfa-service.mjs` implements TOTP enrollment confirmation, second-factor verification, one-time recovery-code issuance/consumption and factor disable. It requires a distributed rate-limiter interface and fails closed when the limiter is unavailable. Disabling a factor atomically revokes all sessions and remaining recovery codes.
+- `redis-rate-limiter.mjs` implements an atomic Redis fixed-window counter using Lua, hashes caller-supplied identifiers before storing keys and propagates Redis failures rather than falling back to local counters.
+- Unit and disposable-PostgreSQL integration tests cover repository transactions, session revocation, tenant/project RLS, inactive tenant/project denial, permission resolution, audit immutability, cookie attributes, key rotation, native Argon2id, real otplib TOTP, replay rejection, recovery-code single use and Redis rate-limit enforcement.
 
 ## Not yet implemented
 
