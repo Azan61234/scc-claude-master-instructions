@@ -98,6 +98,7 @@
 - [x] Add PostgreSQL identity repository, keyed opaque session tokens, host-only secure cookie builder, session issue/authenticate/revoke runtime and live tenant/project permission resolution; verify session revocation, previous-key rotation and RLS in unit/PostgreSQL integration tests.
 - [x] Add maintained Argon2id password-hasher adapter, allowlisted SCC secret-manager keyring, AES-256-GCM TOTP seed encryption, pinned otplib provider, TOTP enrollment/verification, replay protection, one-time recovery codes and atomic MFA disable/session revocation; all covered by unit and PostgreSQL integration tests.
 - [x] Add atomic Redis fixed-window rate limiter and require fail-closed distributed throttling for TOTP enrollment, verification, recovery-code use/issuance and factor disable.
+- [x] Require trusted-context authorization for every MFA operation and recent reauthentication for enrollment, recovery-code issuance and factor disable; cover denied/missing context in unit tests and real PostgreSQL integration flow.
 - [ ] Implement human login/registration/invitation, email verification/reset delivery, strict Origin/CSRF middleware, password-login/IP throttling, mandatory privileged-user MFA policy, service-credential lifecycle, production secret-manager configuration and end-to-end account recovery tests.
 - [ ] Add approval UX, notifications, escalation and reviewed break-glass policy.
 - [ ] External-service adapters and downstream business-contract tests for each production write workflow.
