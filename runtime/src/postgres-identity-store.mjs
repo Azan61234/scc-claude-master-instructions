@@ -193,6 +193,20 @@ export function createPostgresIdentityStore({ pool } = {}) {
       return insertPasswordToken("setup", input);
     },
 
+    async findActivePasswordResetToken({ tokenHash, keyId, now = new Date() } = {}) {
+      const digest = validDigest(tokenHash, "tokenHash");
+      const key = requiredText(keyId, "keyId", 128);
+      const at = validDate(now, "now");
+      const result = await pool.query(
+        "SELECT t.principal_id FROM scc_password_reset_tokens t " +
+        "JOIN scc_principals p ON p.principal_id = t.principal_id " +
+        "WHERE t.token_hash = $1 AND t.key_id = $2 AND t.consumed_at IS NULL " +
+        "AND t.expires_at > $3 AND p.status = 'active' LIMIT 1",
+        [digest, key, at]
+      );
+      return result.rows[0] ? { principalId: result.rows[0].principal_id } : null;
+    },
+
     async consumePasswordResetToken({ tokenHash, keyId, passwordHash, now = new Date() } = {}) {
       const digest = validDigest(tokenHash, "tokenHash");
       const key = requiredText(keyId, "keyId", 128);
