@@ -69,7 +69,9 @@ const passwordHasher = createArgon2PasswordHasher({ argon2 });
 - `createRedisRateLimiter` provides atomic shared fixed-window limits and fails closed on Redis errors. MFA operations require this distributed limiter; password-login throttling and route-level IP/account policies still need to be wired.
 - human-auth-service.mjs provides invitation, email verification, password setup/reset, password login, MFA challenge and logout orchestration. browser-request-guard.mjs enforces exact-origin and session-bound CSRF checks for unsafe browser requests.
 - scc-service-identity-service.mjs provisions project-bound machine identities and one-time credentials, authenticates them and enforces exact tenant/project/scope checks. PostgreSQL creation, rotation, revocation and disable paths recheck human administrator permissions and write audit events.
-- Actual HTTP route integration, trusted proxy/IP configuration, SCC email delivery, mandatory MFA administration/recovery, session rotation, secret-manager deployment and operational monitoring remain required before production.
+- scc-identity-http-handler.mjs supplies Fetch-compatible routes for login, MFA challenge, logout, password setup/reset and email verification. It enforces exact Origin, CSRF on authenticated logout, bounded JSON bodies, no-store headers and cookie-only session delivery.
+- Argon2id hashing/verification is concurrency-limited with a bounded queue. The HTTP adapter requires a trusted getClientIp callback.
+- The adapter is not mounted to a live server. SCC email delivery, privileged invitation/MFA administration routes, trusted proxy configuration, HSTS/CSP/CORS edge settings, session rotation, production secret-manager deployment and operational monitoring remain required.
 
 ## Production approvals
 
