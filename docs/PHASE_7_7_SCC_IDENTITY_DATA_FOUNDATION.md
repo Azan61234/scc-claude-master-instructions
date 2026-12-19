@@ -45,7 +45,7 @@ This is a session/authorization foundation, not a complete login system. Still r
 
 1. Registration/invitation, email verification, password-reset delivery, login throttling, breached-password checks and deployment-specific Argon2 benchmarking/concurrency controls.
 2. Framework-specific secure cookie integration, strict Origin/CSRF middleware, session rotation, idle/absolute expiry policy and safe logout handling.
-3. Mandatory privileged-user MFA policy, recent-password reauthentication before MFA disable/replacement, distributed rate limiting for password/MFA/recovery attempts and route-level security integration.
+3. Mandatory privileged-user MFA policy, concrete HTTP/session-bound authorization and recent-password reauthentication callbacks for MFA security changes, distributed rate limiting for password/MFA/recovery attempts and route-level security integration.
 4. Service-credential issuance, scoped authentication, rotation and revocation.
 5. Trusted secret-manager/keyring implementation, database role provisioning and least-privilege grants for each runtime operation.
 6. End-to-end security tests, mail delivery, monitoring, recovery, backup/restore, threat modelling and deployment hardening.
