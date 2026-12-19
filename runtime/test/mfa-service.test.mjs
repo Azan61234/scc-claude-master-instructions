@@ -131,13 +131,13 @@ test("MFA security changes require trusted authorization and recent reauthentica
   const f = fixture();
   const denied = { subject: "other-user", recent: true };
   assert.equal(await f.service.beginTotpEnrollment({
-    principalId: "human-1", authContext: { subject: "human-1", recent: true }, email: "user@example.test", authContext: denied
+    principalId: "human-1", email: "user@example.test", authContext: denied
   }), null);
   assert.equal(await f.service.beginTotpEnrollment({
-    principalId: "human-1", authContext: { subject: "human-1", recent: true }, email: "user@example.test", authContext: { subject: "human-1", recent: false }
+    principalId: "human-1", email: "user@example.test", authContext: { subject: "human-1", recent: false }
   }), null);
   assert.equal(await f.service.beginTotpEnrollment({
-    principalId: "human-1", authContext: { subject: "human-1", recent: true }, email: "user@example.test"
+    principalId: "human-1", email: "user@example.test"
   }), null);
   assert.equal(f.calls.some(x => x[0] === "createFactor"), false);
 });
