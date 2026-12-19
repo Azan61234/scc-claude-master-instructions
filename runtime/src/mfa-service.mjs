@@ -26,7 +26,7 @@ export function createMfaService({
   const required = [
     "createTotpFactor", "findTotpFactor", "activateTotpFactor",
     "consumeTotpStep", "disableTotpFactor", "replaceRecoveryCodes",
-    "consumeRecoveryCode", "revokeAllSessions"
+    "consumeRecoveryCode", "revokeRecoveryCodes", "revokeAllSessions"
   ];
   if (!store || required.some(name => typeof store[name] !== "function")) {
     throw new TypeError("store must implement SCC TOTP and recovery-code operations");
@@ -119,16 +119,14 @@ export function createMfaService({
       });
     },
 
-    async generateRecoveryCodes({ principalId, count = 10 } = {}) {
+    async generateRecoveryCodes({ principalId, factorId, count = 10 } = {}) {
       const principal = textId(principalId, "principalId");
       if (!Number.isInteger(count) || count < 8 || count > 20) {
         throw new RangeError("recovery code count must be between 8 and 20");
       }
-      const records = await store.findTotpFactor({ principalId: principal, factorId: "active" });
-      if (!records || !records.verifiedAt) {
-        // Callers should provide the actual active factor ID; this sentinel never matches.
-        return null;
-      }
+      const factor = textId(factorId, "factorId");
+      const records = await store.findTotpFactor({ principalId: principal, factorId: factor });
+      if (!records || !records.verifiedAt) return null;
       const issued = await Promise.all(Array.from({ length: count }, () =>
         createOpaqueToken({
           keyId: recoveryVersion,
@@ -165,6 +163,7 @@ export function createMfaService({
         disabledAt: new Date(now())
       });
       if (!disabled) return false;
+      await store.revokeRecoveryCodes({ principalId: principal, revokedAt: new Date(now()) });
       await store.revokeAllSessions({ principalId: principal, revokedAt: new Date(now()) });
       return true;
     }
