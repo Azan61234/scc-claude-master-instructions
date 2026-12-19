@@ -192,6 +192,28 @@ export function createSccIdentitySubsystem({
     if (!Array.isArray(databaseProbe?.rows) || databaseProbe.rows.length !== 1) {
       throw new Error("PostgreSQL startup preflight returned an invalid response");
     }
+    const requiredIdentityTables = [
+      "scc_principals", "scc_human_users", "scc_tenants", "scc_projects",
+      "scc_roles", "scc_permissions", "scc_role_permissions",
+      "scc_tenant_memberships", "scc_auth_sessions",
+      "scc_password_reset_tokens", "scc_email_verification_tokens",
+      "scc_mfa_factors", "scc_mfa_recovery_codes", "scc_service_identities",
+      "scc_service_credentials", "scc_security_audit_events", "scc_auth_challenges"
+    ];
+    const schemaProbe = await pool.query(
+      `SELECT ${requiredIdentityTables.map(table =>
+        `to_regclass('public.${table}') IS NOT NULL AS "${table}"`
+      ).join(", ")}`
+    );
+    if (!Array.isArray(schemaProbe?.rows) || schemaProbe.rows.length !== 1) {
+      throw new Error("SCC identity schema preflight returned an invalid response");
+    }
+    const missingIdentityTables = requiredIdentityTables.filter(
+      table => schemaProbe.rows[0][table] !== true
+    );
+    if (missingIdentityTables.length) {
+      throw new Error(`SCC identity migrations are incomplete; missing tables: ${missingIdentityTables.join(", ")}`);
+    }
     const redisProbe = await redisClient.eval("return 1", { keys: [], arguments: [] });
     if (Number(redisProbe) !== 1) throw new Error("Redis startup preflight returned an invalid response");
     const dummyHash = await passwordHasher.hash("SCC identity startup preflight passphrase");
