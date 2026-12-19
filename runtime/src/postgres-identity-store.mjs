@@ -660,7 +660,7 @@ export function createPostgresIdentityStore({ pool } = {}) {
           "JOIN scc_role_permissions rp ON rp.role_id = m.role_id " +
           "WHERE m.principal_id = $1 AND m.tenant_id = $2 AND m.project_id = $3 " +
           "AND m.status = 'active' AND p.status = 'active' " +
-          "AND rp.permission_id = 'identity:manage' LIMIT 1",
+          "AND rp.permission_id = 'identity:manage' LIMIT 1 FOR SHARE OF m, rp",
           [actor, tenant, project]
         );
         if (authorized.rowCount !== 1) return null;
@@ -724,16 +724,15 @@ export function createPostgresIdentityStore({ pool } = {}) {
           [tenant, project]
         );
         const permissions = await client.query(
-          "SELECT ARRAY_AGG(DISTINCT rp.permission_id) AS permission_ids " +
-          "FROM scc_tenant_memberships m " +
+          "SELECT rp.permission_id FROM scc_tenant_memberships m " +
           "JOIN scc_principals p ON p.principal_id = m.principal_id " +
           "JOIN scc_human_users hu ON hu.principal_id = m.principal_id " +
           "JOIN scc_role_permissions rp ON rp.role_id = m.role_id " +
           "WHERE m.principal_id = $1 AND m.tenant_id = $2 AND m.project_id = $3 " +
-          "AND m.status = 'active' AND p.status = 'active'",
+          "AND m.status = 'active' AND p.status = 'active' FOR SHARE OF m, rp",
           [actor, tenant, project]
         );
-        const granted = new Set(permissions.rows[0]?.permission_ids ?? []);
+        const granted = new Set(permissions.rows.map(row => row.permission_id));
         if (!granted.has("identity:manage") || normalizedScopes.some(scope => !granted.has(scope))) {
           return null;
         }
@@ -839,7 +838,7 @@ export function createPostgresIdentityStore({ pool } = {}) {
           "JOIN scc_human_users hu ON hu.principal_id = m.principal_id " +
           "JOIN scc_role_permissions rp ON rp.role_id = m.role_id " +
           "WHERE m.principal_id = $1 AND m.tenant_id = $2 AND m.project_id = $3 " +
-          "AND m.status = 'active' AND p.status = 'active' AND rp.permission_id = 'identity:manage' LIMIT 1",
+          "AND m.status = 'active' AND p.status = 'active' AND rp.permission_id = 'identity:manage' LIMIT 1 FOR SHARE OF m, rp",
           [actor, tenant, project]
         );
         if (authorized.rowCount !== 1) return false;
