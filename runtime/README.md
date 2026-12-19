@@ -162,3 +162,4 @@ Tests use an injected fake fetch implementation and cover host/method/header pin
 
 - scc-identity-stack.e2e.integration.test.mjs exercises the composed identity stack against disposable PostgreSQL/Redis with real Argon2id and otplib Node crypto: invitations, password setup/verification, sessions/CSRF, MFA enrollment/recovery, logout, password reset and scoped service credential rotation/revocation.
 - See Phase 7.15 for verified coverage and remaining production gates.
+- `loadSccIdentityMigrations()` and `applySccIdentityMigrations({ pool, migrations })` are the explicit deployment-time schema migration path; run them with a dedicated DDL-capable role before starting the application.
