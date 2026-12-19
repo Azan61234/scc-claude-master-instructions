@@ -42,7 +42,7 @@ export function createSccIdentityRuntime({
     let derived;
     try {
       derived = await deriveOpaqueTokenDigest({ token: credential, keyring });
-      if (!derived || derived.keyId !== sessionKeyId) return null;
+      if (!derived) return null;
       const session = await store.findActiveSession({
         sessionHash: derived.digest,
         keyId: derived.keyId,
@@ -105,7 +105,7 @@ export function createSccIdentityRuntime({
 
     async revokeSession({ credential } = {}) {
       const derived = await deriveOpaqueTokenDigest({ token: credential, keyring }).catch(() => null);
-      if (!derived || derived.keyId !== sessionKeyId) return false;
+      if (!derived) return false;
       return store.revokeSession({
         sessionHash: derived.digest,
         keyId: derived.keyId,
