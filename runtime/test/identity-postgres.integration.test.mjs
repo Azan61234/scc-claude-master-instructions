@@ -128,6 +128,10 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
       displayName: "Scoped memory worker", createdBy: repositoryPrincipal
     });
     assert.equal(serviceIdentity.projectId, projectA);
+    assert.equal(await identityStore.createServiceIdentity({
+      principalId: "unauthorized-service-" + suffix, tenantId: tenantB,
+      projectId: projectB, displayName: "Out-of-scope worker", createdBy: repositoryPrincipal
+    }), null, "service identity creation must be bound to creator's exact project membership");
     const serviceKeyring = {
       async getKey(keyId) {
         if (keyId === "service-v1") return Buffer.alloc(32, 12);
@@ -138,6 +142,19 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
       keyId: "service-v1", keyring: serviceKeyring
     });
     const credentialExpiry = new Date(Date.now() + 60 * 60 * 1000);
+    const outOfScopeCredential = await createOpaqueToken({
+      keyId: "service-v1", keyring: serviceKeyring
+    });
+    assert.equal(await identityStore.createServiceCredential({
+      credentialHash: outOfScopeCredential.digest, keyId: outOfScopeCredential.keyId,
+      principalId: servicePrincipal, createdBy: repositoryPrincipal,
+      scopes: ["ungranted:scope"], expiresAt: credentialExpiry
+    }), null, "service scopes cannot exceed the human administrator's project permissions");
+    await assert.rejects(identityStore.createServiceCredential({
+      credentialHash: outOfScopeCredential.digest, keyId: outOfScopeCredential.keyId,
+      principalId: servicePrincipal, createdBy: repositoryPrincipal,
+      scopes: ["identity:manage"], expiresAt: credentialExpiry
+    }), /prohibited service scope/);
     assert.ok(await identityStore.createServiceCredential({
       credentialHash: firstCredential.digest, keyId: firstCredential.keyId,
       principalId: servicePrincipal, createdBy: repositoryPrincipal,
