@@ -63,13 +63,38 @@ export function createPostgresIdentityStore({ pool } = {}) {
     throw new TypeError("A pg-compatible pool is required");
   }
 
+  async function insertPasswordToken(kind, { tokenHash, keyId, principalId, expiresAt } = {}) {
+    const digest = validDigest(tokenHash, "tokenHash");
+    const key = requiredText(keyId, "keyId", 128);
+    const principal = requiredText(principalId, "principalId", 128);
+    const expiry = validDate(expiresAt, "expiresAt");
+    return transaction(pool, async client => {
+      await client.query(
+        "UPDATE scc_password_reset_tokens SET consumed_at = NOW() WHERE principal_id = $1 AND consumed_at IS NULL",
+        [principal]
+      );
+      const condition = kind === "verified"
+        ? "u.email_verified_at IS NOT NULL"
+        : "u.password_hash IS NULL";
+      const result = await client.query(
+        "INSERT INTO scc_password_reset_tokens (token_hash, key_id, principal_id, expires_at) " +
+        "SELECT $1, $2, u.principal_id, $4 FROM scc_human_users u " +
+        "JOIN scc_principals p ON p.principal_id = u.principal_id " +
+        "WHERE u.principal_id = $3 AND " + condition + " AND p.status = 'active' RETURNING token_hash",
+        [digest, key, principal, expiry]
+      );
+      return result.rowCount === 1;
+    });
+  }
+
   return Object.freeze({
     async createHumanIdentity({ principalId, email, passwordHash = null, mfaRequired = false } = {}) {
       const principal = requiredText(principalId, "principalId", 128);
       const normalizedEmail = validEmail(email);
       if (passwordHash !== null &&
-          (typeof passwordHash !== "string" || passwordHash.length < 20 || passwordHash.length > 512)) {
-        throw new TypeError("passwordHash must be a valid encoded password hash or null");
+          (typeof passwordHash !== "string" || !passwordHash.startsWith("$argon2id$") ||
+           passwordHash.length < 20 || passwordHash.length > 512)) {
+        throw new TypeError("passwordHash must be an Argon2id encoded hash or null");
       }
       if (typeof mfaRequired !== "boolean") throw new TypeError("mfaRequired must be a boolean");
 
@@ -108,6 +133,99 @@ export function createPostgresIdentityStore({ pool } = {}) {
         emailVerifiedAt: row.email_verified_at,
         mfaRequired: row.mfa_required === true,
         status: row.status
+      });
+    },
+
+    async createEmailVerificationToken({ tokenHash, keyId, principalId, expiresAt } = {}) {
+      const digest = validDigest(tokenHash, "tokenHash");
+      const key = requiredText(keyId, "keyId", 128);
+      const principal = requiredText(principalId, "principalId", 128);
+      const expiry = validDate(expiresAt, "expiresAt");
+      return transaction(pool, async client => {
+        await client.query(
+          "UPDATE scc_email_verification_tokens SET consumed_at = NOW() WHERE principal_id = $1 AND consumed_at IS NULL",
+          [principal]
+        );
+        const result = await client.query(
+          "INSERT INTO scc_email_verification_tokens (token_hash, key_id, principal_id, expires_at) " +
+          "SELECT $1, $2, u.principal_id, $4 FROM scc_human_users u " +
+          "JOIN scc_principals p ON p.principal_id = u.principal_id " +
+          "WHERE u.principal_id = $3 AND u.email_verified_at IS NULL AND p.status = 'active' RETURNING token_hash",
+          [digest, key, principal, expiry]
+        );
+        return result.rowCount === 1;
+      });
+    },
+
+    async consumeEmailVerificationToken({ tokenHash, keyId, now = new Date() } = {}) {
+      const digest = validDigest(tokenHash, "tokenHash");
+      const key = requiredText(keyId, "keyId", 128);
+      const at = validDate(now, "now");
+      return transaction(pool, async client => {
+        const selected = await client.query(
+          "SELECT t.principal_id FROM scc_email_verification_tokens t " +
+          "JOIN scc_principals p ON p.principal_id = t.principal_id " +
+          "WHERE t.token_hash = $1 AND t.key_id = $2 AND t.consumed_at IS NULL " +
+          "AND t.expires_at > $3 AND p.status = 'active' FOR UPDATE OF t",
+          [digest, key, at]
+        );
+        if (selected.rowCount !== 1) return false;
+        const principal = selected.rows[0].principal_id;
+        const consumed = await client.query(
+          "UPDATE scc_email_verification_tokens SET consumed_at = $3 " +
+          "WHERE token_hash = $1 AND key_id = $2 AND consumed_at IS NULL RETURNING token_hash",
+          [digest, key, at]
+        );
+        if (consumed.rowCount !== 1) return false;
+        await client.query(
+          "UPDATE scc_human_users SET email_verified_at = COALESCE(email_verified_at, $2) WHERE principal_id = $1",
+          [principal, at]
+        );
+        return true;
+      });
+    },
+
+    async createPasswordResetToken(input = {}) {
+      return insertPasswordToken("verified", input);
+    },
+
+    async createPasswordSetupToken(input = {}) {
+      return insertPasswordToken("setup", input);
+    },
+
+    async consumePasswordResetToken({ tokenHash, keyId, passwordHash, now = new Date() } = {}) {
+      const digest = validDigest(tokenHash, "tokenHash");
+      const key = requiredText(keyId, "keyId", 128);
+      if (typeof passwordHash !== "string" || !passwordHash.startsWith("$argon2id$") ||
+          passwordHash.length < 20 || passwordHash.length > 512) {
+        throw new TypeError("passwordHash must be an Argon2id encoded hash");
+      }
+      const at = validDate(now, "now");
+      return transaction(pool, async client => {
+        const selected = await client.query(
+          "SELECT t.principal_id FROM scc_password_reset_tokens t " +
+          "JOIN scc_principals p ON p.principal_id = t.principal_id " +
+          "WHERE t.token_hash = $1 AND t.key_id = $2 AND t.consumed_at IS NULL " +
+          "AND t.expires_at > $3 AND p.status = 'active' FOR UPDATE OF t",
+          [digest, key, at]
+        );
+        if (selected.rowCount !== 1) return false;
+        const principal = selected.rows[0].principal_id;
+        const consumed = await client.query(
+          "UPDATE scc_password_reset_tokens SET consumed_at = $3 " +
+          "WHERE token_hash = $1 AND key_id = $2 AND consumed_at IS NULL RETURNING token_hash",
+          [digest, key, at]
+        );
+        if (consumed.rowCount !== 1) return false;
+        await client.query(
+          "UPDATE scc_human_users SET password_hash = $2, password_changed_at = $3 WHERE principal_id = $1",
+          [principal, passwordHash, at]
+        );
+        await client.query(
+          "UPDATE scc_auth_sessions SET revoked_at = $2 WHERE principal_id = $1 AND revoked_at IS NULL",
+          [principal, at]
+        );
+        return true;
       });
     },
 
