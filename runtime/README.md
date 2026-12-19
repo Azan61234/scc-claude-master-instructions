@@ -67,7 +67,9 @@ const passwordHasher = createArgon2PasswordHasher({ argon2 });
 - `createTotpSecretCipher` uses Node AES-256-GCM and binds encrypted TOTP seed data to the principal and factor IDs. Only ciphertext and key ID belong in PostgreSQL.
 - `createTotpProvider` wraps pinned `otplib@13.6.0` and the Node crypto plugin; `createMfaService` implements enrollment, replay-safe verification, single-use recovery codes and atomic factor disable/session revocation.
 - `createRedisRateLimiter` provides atomic shared fixed-window limits and fails closed on Redis errors. MFA operations require this distributed limiter; password-login throttling and route-level IP/account policies still need to be wired.
-- Recent-password reauthentication, mandatory privileged-user MFA policy and HTTP route integration remain required before production.
+- human-auth-service.mjs provides invitation, email verification, password setup/reset, password login, MFA challenge and logout orchestration. browser-request-guard.mjs enforces exact-origin and session-bound CSRF checks for unsafe browser requests.
+- scc-service-identity-service.mjs provisions project-bound machine identities and one-time credentials, authenticates them and enforces exact tenant/project/scope checks. PostgreSQL creation, rotation, revocation and disable paths recheck human administrator permissions and write audit events.
+- Actual HTTP route integration, trusted proxy/IP configuration, SCC email delivery, mandatory MFA administration/recovery, session rotation, secret-manager deployment and operational monitoring remain required before production.
 
 ## Production approvals
 
