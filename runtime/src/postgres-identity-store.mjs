@@ -372,13 +372,31 @@ export function createPostgresIdentityStore({ pool } = {}) {
       const key = requiredText(keyId, "keyId", 128);
       const at = validDate(consumedAt, "consumedAt");
       const result = await pool.query(
-        `UPDATE scc_mfa_recovery_codes SET consumed_at = $4
-          WHERE principal_id = $1 AND recovery_code_hash = $2
-            AND key_id = $3 AND consumed_at IS NULL
-          RETURNING recovery_code_hash`,
+        `UPDATE scc_mfa_recovery_codes c SET consumed_at = $4
+          WHERE c.principal_id = $1 AND c.recovery_code_hash = $2
+            AND c.key_id = $3 AND c.consumed_at IS NULL
+            AND EXISTS (
+              SELECT 1 FROM scc_mfa_factors f
+               WHERE f.principal_id = c.principal_id
+                 AND f.factor_type = 'totp'
+                 AND f.verified_at IS NOT NULL AND f.disabled_at IS NULL
+            )
+          RETURNING c.recovery_code_hash`,
         [principal, digest, key, at]
       );
       return result.rowCount === 1;
+    },
+
+    async revokeRecoveryCodes({ principalId, revokedAt = new Date() } = {}) {
+      const principal = requiredText(principalId, "principalId", 128);
+      const at = validDate(revokedAt, "revokedAt");
+      const result = await pool.query(
+        `UPDATE scc_mfa_recovery_codes SET consumed_at = $2
+          WHERE principal_id = $1 AND consumed_at IS NULL
+          RETURNING recovery_code_hash`,
+        [principal, at]
+      );
+      return result.rowCount;
     },
 
     async recordSecurityEvent({
