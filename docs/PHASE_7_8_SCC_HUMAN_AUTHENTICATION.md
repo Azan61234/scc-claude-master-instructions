@@ -5,7 +5,7 @@
 - human-auth-service.mjs implements invitation-only account creation, password setup, email verification, password reset, password login, MFA login challenge completion and logout.
 - Passwords are hashed and verified through the Argon2id adapter. The service performs a dummy Argon2id verification for unknown, inactive, unverified or unconfigured accounts to reduce account-enumeration timing differences.
 - Login requires an active principal, verified email and a valid password. MFA-required users receive a short-lived opaque challenge rather than a session.
-- MFA challenge completion requires a TOTP step or a single-use recovery code. The challenge itself is atomically consumed before a session is issued.
+- MFA challenge completion requires a TOTP step or a single-use recovery code. The challenge itself is atomically consumed before a session is issued. The verified challenge digest and key version are passed as a trusted internal authorization context to the MFA service; the authorizer rechecks the live PostgreSQL challenge before second-factor verification.
 - Email verification, password setup/reset and MFA login challenges use opaque 256-bit tokens; PostgreSQL stores keyed HMAC verifiers, not raw tokens.
 - Password setup/reset tokens are one-time and expiry-checked. Password changes revoke all existing sessions in the same transaction.
 - Password reset and email-verification responses are generic to reduce account enumeration.
