@@ -31,7 +31,7 @@ function fixture(overrides = {}) {
   const secretProvider = {
     async getRequired(name) {
       calls.push(["secret", name]);
-      return Buffer.alloc(32, name.length).toString("base64url");
+      return Buffer.from(name.padEnd(32, "0").slice(0, 32)).toString("base64url");
     }
   };
   const argon2 = {
@@ -110,5 +110,5 @@ test("composition root fails preflight when key material is missing or malformed
     } }
   });
   const subsystem = createSccIdentitySubsystem(f.config);
-  await assert.rejects(subsystem.preflight(), /32 bytes/);
+  await assert.rejects(subsystem.preflight(), /32-64 canonical bytes/);
 });
