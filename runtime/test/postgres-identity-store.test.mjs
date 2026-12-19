@@ -143,6 +143,54 @@ test("membership resolution returns inactive when no scoped membership exists", 
   });
 });
 
+test("TOTP repository validates encrypted factors and atomically consumes steps", async () => {
+  const pool = fakePool({ rows: [{
+    factor_id: "totp-1", principal_id: "human-1",
+    secret_ciphertext: Buffer.alloc(32, 1), encryption_key_id: "mfa-v1",
+    verified_at: null, last_totp_step: null
+  }] });
+  const store = createPostgresIdentityStore({ pool });
+  assert.equal(await store.createTotpFactor({
+    factorId: "totp-1", principalId: "human-1",
+    secretCiphertext: Buffer.alloc(32, 1), encryptionKeyId: "mfa-v1"
+  }), true);
+  const factor = await store.findTotpFactor({ principalId: "human-1", factorId: "totp-1" });
+  assert.equal(factor.factorId, "totp-1");
+  assert.equal(factor.lastTotpStep, null);
+  assert.match(pool.calls.find(call => call.sql.includes("INSERT INTO scc_mfa_factors")).sql, /SELECT \$1, u\.principal_id/);
+  assert.equal(await store.activateTotpFactor({
+    principalId: "human-1", factorId: "totp-1", timeStep: 100
+  }), true);
+  assert.equal(await store.consumeTotpStep({
+    principalId: "human-1", factorId: "totp-1", timeStep: 101
+  }), true);
+  assert.equal(await store.disableTotpFactor({
+    principalId: "human-1", factorId: "totp-1"
+  }), true);
+});
+
+test("recovery codes are replaced transactionally and consumed once", async () => {
+  const pool = fakePool({ rowCount: 1 });
+  const store = createPostgresIdentityStore({ pool });
+  const codes = Array.from({ length: 8 }, (_, index) => ({
+    codeHash: (index + 1).toString(16).padStart(64, "0"),
+    keyId: "recovery-v1"
+  }));
+  assert.equal(await store.replaceRecoveryCodes({
+    principalId: "human-1", codes
+  }), true);
+  assert.equal(pool.calls[0].sql, "BEGIN");
+  assert.match(pool.calls[1].sql, /verified_at IS NOT NULL AND disabled_at IS NULL/);
+  assert.equal(pool.calls.filter(call => call.sql.includes("INSERT INTO scc_mfa_recovery_codes")).length, 8);
+  assert.equal(pool.calls.at(-2).sql, "COMMIT");
+  assert.equal(await store.consumeRecoveryCode({
+    principalId: "human-1", codeHash: codes[0].codeHash, keyId: codes[0].keyId
+  }), true);
+  await assert.rejects(store.replaceRecoveryCodes({
+    principalId: "human-1", codes: [...codes, codes[0]]
+  }), /unique/);
+});
+
 test("security audit input is bounded and tenant/project scope must be paired", async () => {
   const pool = fakePool();
   const store = createPostgresIdentityStore({ pool });
