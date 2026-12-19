@@ -31,13 +31,14 @@ The test uses placeholder password-hash data only to verify schema constraints; 
 - `postgres-identity-store.mjs` implements the PostgreSQL repository contract for human principals, session lifecycle, live role-permission membership resolution and bounded audit-event writes.
 - `opaque-token.mjs` issues versioned 256-bit opaque credentials, stores keyed HMAC-SHA-256 verifiers only, supports key-version lookup, constant-time digest comparison and host-only secure session-cookie construction.
 - `scc-identity-runtime.mjs` composes token verification, PostgreSQL session lookup/revocation and the existing live authorization boundary. Previous key versions remain valid during rotation.
+- `argon2-password-hasher.mjs` wraps the maintained `argon2` Node package, fixes the variant to Argon2id, validates PHC output and exposes rehash checks. CI installs `argon2@0.45.3` and runs a real native hash/verify integration test. The configured baseline is 64 MiB memory, 3 iterations and 4 lanes; benchmark and rate-limit concurrency on the target host before production.
 - Unit and disposable-PostgreSQL integration tests cover repository transactions, session revocation, tenant/project RLS, inactive tenant/project denial, permission resolution, audit immutability, cookie attributes and key rotation.
 
 ## Not yet implemented
 
 This is a session/authorization foundation, not a complete login system. Still required:
 
-1. Password hashing/verification via a maintained Argon2id library, registration/invitation, email verification, password-reset delivery, login throttling and breached-password checks.
+1. Registration/invitation, email verification, password-reset delivery, login throttling, breached-password checks and deployment-specific Argon2 benchmarking/concurrency controls.
 2. Framework-specific secure cookie integration, strict Origin/CSRF middleware, session rotation, idle/absolute expiry policy and safe logout handling.
 3. TOTP enrollment/verification with authenticated encryption, recovery-code consumption and mandatory privileged-user MFA.
 4. Service-credential issuance, scoped authentication, rotation and revocation.
