@@ -116,9 +116,39 @@ export function createSccIdentitySubsystem({
   const identityRuntime = createSccIdentityRuntime({
     store, keyring, sessionKeyId, sessionTtlMs, now, randomBytesImpl, onDecision
   });
+  const authorizeMfaOperation = async ({ principalId, action, authContext } = {}) => {
+    if (!authContext || typeof authContext !== "object" || Array.isArray(authContext)) return false;
+    if (authContext.type === "scc_mfa_login_challenge") {
+      if (!["mfa:verify", "mfa:recovery:use"].includes(action)) return false;
+      const active = await store.findActiveAuthChallenge({
+        challengeHash: authContext.challengeHash,
+        keyId: authContext.keyId,
+        now: new Date(now())
+      });
+      return active?.principalId === principalId;
+    }
+    if (authContext.type === "scc_authenticated_session") {
+      if (authContext.subject !== principalId ||
+          typeof authContext.sessionCredential !== "string" ||
+          typeof authContext.sessionId !== "string") return false;
+      const live = await identityRuntime.authenticate({
+        credential: authContext.sessionCredential
+      });
+      return live?.subject === principalId && live.sessionId === authContext.sessionId;
+    }
+    return false;
+  };
+  const requireRecentMfaAuthentication = async ({ principalId, authContext } = {}) =>
+    authContext?.type === "scc_authenticated_session" &&
+    authContext.subject === principalId &&
+    typeof authContext.sessionCredential === "string" &&
+    authContext.recentPasswordAuthentication === true;
+
   const mfaService = createMfaService({
     store, totp, secretCipher, recoveryKeyring: keyring,
-    recoveryKeyId, rateLimiter, issuer: totpIssuer, now, randomBytesImpl
+    recoveryKeyId, rateLimiter, issuer: totpIssuer, now, randomBytesImpl,
+    authorize: authorizeMfaOperation,
+    requireRecentAuthentication: requireRecentMfaAuthentication
   });
   const mailer = createSccTransactionalMailer({
     transport: mailTransport, from: mailFrom, replyTo: mailReplyTo
