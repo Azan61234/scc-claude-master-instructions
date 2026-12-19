@@ -26,16 +26,22 @@ The schema deliberately stores no raw session token, reset token, email-verifica
 
 The test uses placeholder password-hash data only to verify schema constraints; it does not implement or validate password authentication.
 
+## SCC runtime foundation added
+
+- `postgres-identity-store.mjs` implements the PostgreSQL repository contract for human principals, session lifecycle, live role-permission membership resolution and bounded audit-event writes.
+- `opaque-token.mjs` issues versioned 256-bit opaque credentials, stores keyed HMAC-SHA-256 verifiers only, supports key-version lookup, constant-time digest comparison and host-only secure session-cookie construction.
+- `scc-identity-runtime.mjs` composes token verification, PostgreSQL session lookup/revocation and the existing live authorization boundary. Previous key versions remain valid during rotation.
+- Unit and disposable-PostgreSQL integration tests cover repository transactions, session revocation, tenant/project RLS, inactive tenant/project denial, permission resolution, audit immutability, cookie attributes and key rotation.
+
 ## Not yet implemented
 
-This is a database foundation, not a functioning login system. Still required:
+This is a session/authorization foundation, not a complete login system. Still required:
 
-1. Transactional identity repositories and a trusted migration/role provisioning procedure.
-2. Password hashing/verification via a maintained Argon2id library, invitation/registration, email verification, login throttling and reset flows.
-3. Session issuance, HMAC verifier/key rotation, cookie and CSRF middleware, expiry, rotation and revocation.
-4. TOTP enrollment/verification with authenticated encryption and recovery-code consumption.
-5. Service-credential issuance, scope validation, rotation and revocation.
-6. Live membership/permission resolver wired to the existing authorization boundary.
-7. End-to-end security tests, key management, mail delivery, monitoring, recovery and deployment hardening.
+1. Password hashing/verification via a maintained Argon2id library, registration/invitation, email verification, password-reset delivery, login throttling and breached-password checks.
+2. Framework-specific secure cookie integration, strict Origin/CSRF middleware, session rotation, idle/absolute expiry policy and safe logout handling.
+3. TOTP enrollment/verification with authenticated encryption, recovery-code consumption and mandatory privileged-user MFA.
+4. Service-credential issuance, scoped authentication, rotation and revocation.
+5. Trusted secret-manager/keyring implementation, database role provisioning and least-privilege grants for each runtime operation.
+6. End-to-end security tests, mail delivery, monitoring, recovery, backup/restore, threat modelling and deployment hardening.
 
 Do not grant the runtime role broad access to global identity tables by default. Provision least-privilege grants per repository operation. Do not treat schema presence or passing CI integration tests as production readiness.
