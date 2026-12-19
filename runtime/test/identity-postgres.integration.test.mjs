@@ -112,11 +112,11 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
     );
     const permissionId = "identity:read-" + suffix;
     await admin.query(
-      "INSERT INTO scc_permissions (permission_id) VALUES ($1), ('identity:manage'), ('memory:read'), ('memory:write')",
+      "INSERT INTO scc_permissions (permission_id) VALUES ($1), ('identity:manage'), ('identity:invite'), ('memory:read'), ('memory:write')",
       [permissionId]
     );
     await admin.query(
-      "INSERT INTO scc_role_permissions (role_id, permission_id) VALUES ($1, $2), ($1, 'identity:manage'), ($1, 'memory:read'), ($1, 'memory:write')",
+      "INSERT INTO scc_role_permissions (role_id, permission_id) VALUES ($1, $2), ($1, 'identity:manage'), ($1, 'identity:invite'), ($1, 'memory:read'), ($1, 'memory:write')",
       [roleId, permissionId]
     );
 
@@ -277,12 +277,30 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
     assert.equal(await identityStore.touchSession({
       sessionHash, keyId: "test-session-key-v1"
     }), true);
+    const invitedHumanId = "invited-human-" + suffix;
+    const invitedHuman = await identityStore.createInvitedHuman({
+      principalId: invitedHumanId,
+      email: "invited-" + suffix + "@example.test",
+      tenantId: tenantA, projectId: projectA, roleId,
+      createdBy: repositoryPrincipal
+    });
+    assert.equal(invitedHuman.principalId, invitedHumanId);
+    assert.equal((await identityStore.findHumanByPrincipalId({
+      principalId: invitedHumanId
+    })).email, invitedHuman.email);
+    assert.equal(await identityStore.createInvitedHuman({
+      principalId: "unauthorized-invite-" + suffix,
+      email: "unauthorized-" + suffix + "@example.test",
+      tenantId: tenantB, projectId: projectB, roleId,
+      createdBy: repositoryPrincipal
+    }), null, "invitation must be limited to the creator's exact project");
+
     const liveMembership = await identityStore.resolveMembership({
       subject: repositoryPrincipal, tenantId: tenantA, projectId: projectA
     });
     assert.equal(liveMembership.active, true);
     assert.deepEqual([...liveMembership.permissions].sort(), [
-      permissionId, "identity:manage", "memory:read", "memory:write"
+      permissionId, "identity:manage", "identity:invite", "memory:read", "memory:write"
     ].sort());
     await identityStore.recordSecurityEvent({
       eventId: "repository-event-" + suffix,
@@ -324,8 +342,9 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
       principalId: repositoryPrincipal, codeHash: recoveryCodes[0].codeHash,
       keyId: recoveryCodes[0].keyId
     }), false, "recovery codes must be single-use");
-    assert.equal(await identityStore.setMfaRequired({
-      principalId: repositoryPrincipal, required: false
+    assert.equal(await identityStore.setMfaRequiredForProject({
+      principalId: repositoryPrincipal, required: false,
+      updatedBy: repositoryPrincipal, tenantId: tenantA, projectId: projectA
     }), true);
     assert.equal(await identityStore.disableTotpFactor({
       principalId: repositoryPrincipal, factorId
@@ -390,8 +409,9 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
     assert.equal(await mfaService.verifyTotp({
       principalId: repositoryPrincipal, factorId: enrollment.factorId, token: secondCode
     }), false, "a TOTP step may only be consumed once");
-    assert.equal(await identityStore.setMfaRequired({
-      principalId: repositoryPrincipal, required: true
+    assert.equal(await identityStore.setMfaRequiredForProject({
+      principalId: repositoryPrincipal, required: true,
+      updatedBy: repositoryPrincipal, tenantId: tenantA, projectId: projectA
     }), true);
     const loginChallenge = await createOpaqueToken({
       keyId: "challenge-v1", keyring: accountKeyring
