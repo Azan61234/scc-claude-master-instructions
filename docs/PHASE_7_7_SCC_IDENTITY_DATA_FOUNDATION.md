@@ -34,7 +34,9 @@ The test uses placeholder password-hash data only to verify schema constraints; 
 - `argon2-password-hasher.mjs` wraps the maintained `argon2` Node package, fixes the variant to Argon2id, validates PHC output and exposes rehash checks. CI installs `argon2@0.45.3` and runs a real native hash/verify integration test. The configured baseline is 64 MiB memory, 3 iterations and 4 lanes; benchmark and rate-limit concurrency on the target host before production.
 - `scc-secret-keyring.mjs` adapts the existing allowlisted secret-provider boundary into a versioned keyring. It requires canonical base64url 32-64 byte keys, caches them in process and has no environment-variable fallback.
 - `totp-secret-cipher.mjs` encrypts TOTP seeds with AES-256-GCM, binding ciphertext to principal and factor IDs as authenticated data. Key IDs preserve decryption across key rotation; plaintext seeds are never stored.
-- Unit and disposable-PostgreSQL integration tests cover repository transactions, session revocation, tenant/project RLS, inactive tenant/project denial, permission resolution, audit immutability, cookie attributes and key rotation.
+- `totp-provider.mjs` wraps pinned `otplib@13.6.0` with the Node crypto plugin and fixes interoperable SHA-1/6-digit/30-second settings. It uses the library's time-step replay guard.
+- `mfa-service.mjs` implements TOTP enrollment confirmation, second-factor verification, one-time recovery-code issuance/consumption and factor disable. Disabling a factor atomically revokes all sessions and remaining recovery codes.
+- Unit and disposable-PostgreSQL integration tests cover repository transactions, session revocation, tenant/project RLS, inactive tenant/project denial, permission resolution, audit immutability, cookie attributes, key rotation, native Argon2id, real otplib TOTP, replay rejection and recovery-code single use.
 
 ## Not yet implemented
 
@@ -42,7 +44,7 @@ This is a session/authorization foundation, not a complete login system. Still r
 
 1. Registration/invitation, email verification, password-reset delivery, login throttling, breached-password checks and deployment-specific Argon2 benchmarking/concurrency controls.
 2. Framework-specific secure cookie integration, strict Origin/CSRF middleware, session rotation, idle/absolute expiry policy and safe logout handling.
-3. TOTP enrollment/verification using the encrypted seed store, recovery-code consumption and mandatory privileged-user MFA.
+3. Mandatory privileged-user MFA policy, recent-password reauthentication before MFA disable/replacement, distributed rate limiting for password/MFA/recovery attempts and route-level security integration.
 4. Service-credential issuance, scoped authentication, rotation and revocation.
 5. Trusted secret-manager/keyring implementation, database role provisioning and least-privilege grants for each runtime operation.
 6. End-to-end security tests, mail delivery, monitoring, recovery, backup/restore, threat modelling and deployment hardening.
