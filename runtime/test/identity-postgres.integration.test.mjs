@@ -25,7 +25,9 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
 
     const here = dirname(fileURLToPath(import.meta.url));
     const migration = await readFile(resolve(here, "../migrations/010_scc_identity_core.sql"), "utf8");
+    const challengeMigration = await readFile(resolve(here, "../migrations/011_scc_auth_challenges.sql"), "utf8");
     await admin.query(migration);
+    await admin.query(challengeMigration);
 
     await admin.query(`DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'scc_runtime_test') THEN
@@ -38,6 +40,7 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
     await admin.query("GRANT SELECT, INSERT ON scc_principals, scc_human_users TO scc_runtime_test");
     await admin.query("GRANT UPDATE ON scc_human_users TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_email_verification_tokens, scc_password_reset_tokens TO scc_runtime_test");
+    await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_auth_challenges TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_auth_sessions TO scc_runtime_test");
     await admin.query("GRANT SELECT ON scc_role_permissions, scc_tenants TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_mfa_factors, scc_mfa_recovery_codes TO scc_runtime_test");
@@ -119,7 +122,7 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
     });
     const accountKeyring = {
       async getKey(keyId) {
-        if (["verify-v1", "reset-v1", "setup-v1"].includes(keyId)) return Buffer.alloc(32, 11);
+        if (["verify-v1", "reset-v1", "setup-v1", "challenge-v1"].includes(keyId)) return Buffer.alloc(32, 11);
         throw new Error("unknown account token key");
       }
     };
@@ -226,6 +229,9 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
       principalId: repositoryPrincipal, codeHash: recoveryCodes[0].codeHash,
       keyId: recoveryCodes[0].keyId
     }), false, "recovery codes must be single-use");
+    assert.equal(await identityStore.setMfaRequired({
+      principalId: repositoryPrincipal, required: false
+    }), true);
     assert.equal(await identityStore.disableTotpFactor({
       principalId: repositoryPrincipal, factorId
     }), true);
@@ -266,8 +272,20 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
       recoveryKeyring: mfaKeyring,
       recoveryKeyId: "recovery-v1",
       rateLimiter: { async consume() { return { allowed: true }; } },
-      authorize: async ({ principalId, authContext }) => authContext?.subject === principalId,
-      requireRecentAuthentication: async ({ principalId, authContext }) => authContext?.subject === principalId && authContext?.recent === true,
+      authorize: async ({ principalId, action, authContext }) => {
+        if (authContext?.type === "scc_mfa_login_challenge") {
+          if (!["mfa:verify", "mfa:recovery:use"].includes(action)) return false;
+          const active = await identityStore.findActiveAuthChallenge({
+            challengeHash: authContext.challengeHash,
+            keyId: authContext.keyId,
+            now: new Date(mfaNow)
+          });
+          return active?.principalId === principalId;
+        }
+        return authContext?.subject === principalId;
+      },
+      requireRecentAuthentication: async ({ principalId, authContext }) =>
+        authContext?.subject === principalId && authContext.recent === true,
       now: () => mfaNow
     });
     const enrollment = await mfaService.beginTotpEnrollment({
@@ -291,6 +309,47 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
     assert.equal(await mfaService.verifyTotp({
       principalId: repositoryPrincipal, authContext: { subject: repositoryPrincipal, recent: true }, factorId: enrollment.factorId, token: secondCode
     }), false, "a TOTP step may only be consumed once");
+    assert.equal(await identityStore.setMfaRequired({
+      principalId: repositoryPrincipal, authContext: { subject: repositoryPrincipal, recent: true }, required: true
+    }), true);
+    const loginChallenge = await createOpaqueToken({
+      keyId: "challenge-v1", keyring: accountKeyring
+    });
+    assert.equal(await identityStore.createAuthChallenge({
+      challengeHash: loginChallenge.digest, keyId: loginChallenge.keyId,
+      principalId: repositoryPrincipal, authContext: { subject: repositoryPrincipal, recent: true }, expiresAt: new Date(Date.now() + 60_000)
+    }), true);
+    assert.deepEqual(await identityStore.findActiveAuthChallenge({
+      challengeHash: loginChallenge.digest, keyId: loginChallenge.keyId
+    }), { principalId: repositoryPrincipal });
+    mfaNow += 30_000;
+    const challengeCode = await totpProvider.generateCode({
+      secret: provisionedSecret, epoch: Math.floor(mfaNow / 1000)
+    });
+    assert.equal(await mfaService.verifyTotp({
+      principalId: repositoryPrincipal,
+      factorId: enrollment.factorId,
+      token: challengeCode,
+      authContext: {
+        type: "scc_mfa_login_challenge",
+        challengeHash: loginChallenge.digest,
+        keyId: loginChallenge.keyId
+      }
+    }), true, "a verified password challenge may authorize only its own principal's second factor");
+    const consumedChallenge = await identityStore.consumeAuthChallenge({
+      challengeHash: loginChallenge.digest, keyId: loginChallenge.keyId
+    });
+    assert.equal(consumedChallenge?.principalId, repositoryPrincipal);
+    assert.equal(await identityStore.consumeAuthChallenge({
+      challengeHash: loginChallenge.digest, keyId: loginChallenge.keyId
+    }), null, "MFA login challenge must be single-use");
+    assert.equal(await identityStore.disableTotpFactor({
+      principalId: repositoryPrincipal, authContext: { subject: repositoryPrincipal, recent: true }, factorId: enrollment.factorId
+    }), false, "mandatory MFA cannot be disabled by the ordinary user flow");
+    assert.equal(await identityStore.setMfaRequired({
+      principalId: repositoryPrincipal, authContext: { subject: repositoryPrincipal, recent: true }, required: false
+    }), true);
+
     const recovery = await mfaService.generateRecoveryCodes({
       principalId: repositoryPrincipal, authContext: { subject: repositoryPrincipal, recent: true }, factorId: enrollment.factorId, count: 8
     });
