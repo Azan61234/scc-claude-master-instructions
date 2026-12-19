@@ -30,12 +30,14 @@ function fixture() {
     async decrypt(input) { calls.push(["decrypt", input]); return "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"; }
   };
   const recoveryKeyring = { async getKey() { return Buffer.alloc(32, 8); } };
+  const rateLimiter = { async consume() { return { allowed: true }; } };
   const service = createMfaService({
     store, totp, secretCipher, recoveryKeyring, recoveryKeyId: "recovery-v1",
+    rateLimiter,
     now: () => 1_700_000_000_000,
     randomBytesImpl: size => Buffer.alloc(size, ++random)
   });
-  return { service, store, calls, get recovery() { return recovery; } };
+  return { service, store, calls, rateLimiter, get recovery() { return recovery; } };
 }
 
 test("MFA enrollment stores only encrypted TOTP seed and returns provisioning URI", async () => {
@@ -96,6 +98,18 @@ test("recovery codes are shown once, stored as keyed digests and consumed once",
   }), true);
   assert.equal(await f.service.consumeRecoveryCode({
     principalId: "human-1", code: codes[0]
+  }), false);
+});
+
+test("MFA operations fail closed when the distributed limiter denies or is unavailable", async () => {
+  const f = fixture();
+  f.rateLimiter.consume = async () => ({ allowed: false });
+  assert.equal(await f.service.beginTotpEnrollment({
+    principalId: "human-1", email: "user@example.test"
+  }), null);
+  f.rateLimiter.consume = async () => { throw new Error("Redis unavailable"); };
+  assert.equal(await f.service.verifyTotp({
+    principalId: "human-1", factorId: "totp-1", token: "123456"
   }), false);
 });
 
