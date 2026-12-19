@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { createArgon2PasswordHasher } from "./argon2-password-hasher.mjs";
 import { createBrowserRequestGuard } from "./browser-request-guard.mjs";
 import { createHumanAuthService } from "./human-auth-service.mjs";
@@ -146,13 +147,19 @@ export function createSccIdentitySubsystem({
   async function preflight() {
     const ids = [...Object.keys(keyMap)];
     const keys = await Promise.all(ids.map(id => keyring.getKey(id)));
+    const fingerprints = new Set(keys.map(key =>
+      createHash("sha256").update(key).digest("hex")
+    ));
+    if (fingerprints.size !== keys.length) {
+      throw new Error("SCC cryptographic key purposes/versions must use distinct secret values");
+    }
     const totpKey = await keyring.getKey(totpEncryptionKeyId);
     if (totpKey.length !== 32) throw new Error("TOTP encryption key must be exactly 32 bytes");
     await pool.query("SELECT 1");
     await redisClient.eval("return 1", { keys: [], arguments: [] });
     const dummyHash = await passwordHasher.hash("SCC identity startup preflight passphrase");
-    if (!passwordHasher.needsRehash(dummyHash)) {
-      // A newly generated hash should match the configured Argon2id policy.
+    if (passwordHasher.needsRehash(dummyHash)) {
+      throw new Error("Argon2id preflight hash does not match the configured policy");
     }
     const secret = totp.generateSecret();
     const encrypted = await secretCipher.encrypt({
