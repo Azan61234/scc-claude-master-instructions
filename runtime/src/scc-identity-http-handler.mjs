@@ -194,12 +194,16 @@ export function createSccIdentityHttpHandler({
     }
 
     if (pathname === "/auth/invitations") {
-      if (![body.email, body.tenantId, body.projectId, body.roleId].every(value => typeof value === "string")) {
+      if (![body.email, body.tenantId, body.projectId, body.roleId, body.password].every(value => typeof value === "string")) {
         return json({ error: "invalid_request" }, 400);
       }
       const identity = await authenticate(request);
       if (!identity) return json({ error: "unauthenticated" }, 401);
       if (!await requireCsrf(request, identity)) return json({ error: "csrf_denied" }, 403);
+      const reauthenticated = await humanAuthService.reauthenticate({
+        principalId: identity.subject, password: body.password, clientIp: ip
+      });
+      if (!reauthenticated) return json({ error: "reauthentication_required" }, 401);
       const allowed = await identityRuntime.authorize({
         identity, permission: "identity:invite",
         tenantId: body.tenantId, projectId: body.projectId
@@ -304,12 +308,17 @@ export function createSccIdentityHttpHandler({
 
     if (pathname === "/auth/mfa/policy") {
       if (typeof body.principalId !== "string" || typeof body.required !== "boolean" ||
-          typeof body.tenantId !== "string" || typeof body.projectId !== "string") {
+          typeof body.tenantId !== "string" || typeof body.projectId !== "string" ||
+          typeof body.password !== "string") {
         return json({ error: "invalid_request" }, 400);
       }
       const identity = await authenticate(request);
       if (!identity) return json({ error: "unauthenticated" }, 401);
       if (!await requireCsrf(request, identity)) return json({ error: "csrf_denied" }, 403);
+      const reauthenticated = await humanAuthService.reauthenticate({
+        principalId: identity.subject, password: body.password, clientIp: ip
+      });
+      if (!reauthenticated) return json({ error: "reauthentication_required" }, 401);
       const allowed = await identityRuntime.authorize({
         identity, permission: "identity:manage",
         tenantId: body.tenantId, projectId: body.projectId
