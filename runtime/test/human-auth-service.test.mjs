@@ -32,7 +32,9 @@ function fixture({ denyRateLimit = false, rateLimitUnavailable = false } = {}) {
       const token = tokens.get(tokenHash);
       if (!token || token.keyId !== keyId || token.purpose !== "email" || token.used) return false;
       token.used = true;
-      users.get(token.principalId).emailVerifiedAt = new Date();
+      const user = [...users.values()].find(x => x.principalId === token.principalId);
+      if (!user) return false;
+      user.emailVerifiedAt = new Date();
       return true;
     },
     async createPasswordSetupToken(input) {
@@ -50,7 +52,9 @@ function fixture({ denyRateLimit = false, rateLimitUnavailable = false } = {}) {
       const token = tokens.get(tokenHash);
       if (!token || token.keyId !== keyId || !["setup", "reset"].includes(token.purpose) || token.used) return false;
       token.used = true;
-      users.get(token.principalId).passwordHash = passwordHash;
+      const user = [...users.values()].find(x => x.principalId === token.principalId);
+      if (!user) return false;
+      user.passwordHash = passwordHash;
       return true;
     },
     async createAuthChallenge(input) {
