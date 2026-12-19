@@ -155,6 +155,11 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
       principalId: servicePrincipal, createdBy: repositoryPrincipal,
       scopes: ["identity:manage"], expiresAt: credentialExpiry
     }), /prohibited service scope/);
+    await assert.rejects(identityStore.createServiceCredential({
+      credentialHash: outOfScopeCredential.digest, keyId: outOfScopeCredential.keyId,
+      principalId: servicePrincipal, createdBy: repositoryPrincipal,
+      scopes: ["identity:invite"], expiresAt: credentialExpiry
+    }), /prohibited service scope/);
     assert.ok(await identityStore.createServiceCredential({
       credentialHash: firstCredential.digest, keyId: firstCredential.keyId,
       principalId: servicePrincipal, createdBy: repositoryPrincipal,
