@@ -26,7 +26,7 @@ export function createMfaService({
   const required = [
     "createTotpFactor", "findTotpFactor", "activateTotpFactor",
     "consumeTotpStep", "disableTotpFactor", "replaceRecoveryCodes",
-    "consumeRecoveryCode", "revokeRecoveryCodes", "revokeAllSessions"
+    "consumeRecoveryCode"
   ];
   if (!store || required.some(name => typeof store[name] !== "function")) {
     throw new TypeError("store must implement SCC TOTP and recovery-code operations");
@@ -157,15 +157,11 @@ export function createMfaService({
     async disableTotpFactor({ principalId, factorId } = {}) {
       const principal = textId(principalId, "principalId");
       const factor = textId(factorId, "factorId");
-      const disabled = await store.disableTotpFactor({
+      return store.disableTotpFactor({
         principalId: principal,
         factorId: factor,
         disabledAt: new Date(now())
       });
-      if (!disabled) return false;
-      await store.revokeRecoveryCodes({ principalId: principal, revokedAt: new Date(now()) });
-      await store.revokeAllSessions({ principalId: principal, revokedAt: new Date(now()) });
-      return true;
     }
   });
 }
