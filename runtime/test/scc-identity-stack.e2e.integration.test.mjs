@@ -36,15 +36,15 @@ test("SCC identity end-to-end: invitation, password, MFA, session, reset and wor
   const resetPassword = "SCC-User-Password-2027!";
   const mailMessages = [];
   const keyMap = {
-    ["session-" + suffix]: "SCC_E2E_SESSION_" + suffix,
-    ["csrf-" + suffix]: "SCC_E2E_CSRF_" + suffix,
-    ["email-" + suffix]: "SCC_E2E_EMAIL_" + suffix,
-    ["reset-" + suffix]: "SCC_E2E_RESET_" + suffix,
-    ["setup-" + suffix]: "SCC_E2E_SETUP_" + suffix,
-    ["challenge-" + suffix]: "SCC_E2E_CHALLENGE_" + suffix,
-    ["totp-" + suffix]: "SCC_E2E_TOTP_" + suffix,
-    ["recovery-" + suffix]: "SCC_E2E_RECOVERY_" + suffix,
-    ["service-" + suffix]: "SCC_E2E_SERVICE_" + suffix
+    ["session-" + suffix]: "SCC_E2E_SESSION_" + suffix.toUpperCase(),
+    ["csrf-" + suffix]: "SCC_E2E_CSRF_" + suffix.toUpperCase(),
+    ["email-" + suffix]: "SCC_E2E_EMAIL_" + suffix.toUpperCase(),
+    ["reset-" + suffix]: "SCC_E2E_RESET_" + suffix.toUpperCase(),
+    ["setup-" + suffix]: "SCC_E2E_SETUP_" + suffix.toUpperCase(),
+    ["challenge-" + suffix]: "SCC_E2E_CHALLENGE_" + suffix.toUpperCase(),
+    ["totp-" + suffix]: "SCC_E2E_TOTP_" + suffix.toUpperCase(),
+    ["recovery-" + suffix]: "SCC_E2E_RECOVERY_" + suffix.toUpperCase(),
+    ["service-" + suffix]: "SCC_E2E_SERVICE_" + suffix.toUpperCase()
   };
   const ids = Object.keys(keyMap);
   const mailTransport = {
