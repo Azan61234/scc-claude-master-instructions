@@ -23,7 +23,7 @@ function fixture(overrides = {}) {
         release() {}
       };
     },
-    async query(sql) { calls.push(["pgPool", sql]); return { rows: [{ ok: 1 }], rowCount: 1 }; }
+    async query(sql) { calls.push(["pgPool", sql]); if (/scc_auth_sessions|scc_auth_challenges/.test(sql)) return { rows: [], rowCount: 0 }; return { rows: [{ ok: 1 }], rowCount: 1 }; }
   };
   const redisClient = {
     async eval(script, options) { calls.push(["redis", script, options]); return 1; }
@@ -86,6 +86,40 @@ test("composition root wires all SCC-owned identity services without starting a 
   assert.equal(f.calls.some(x => x[0] === "pgPool" && x[1] === "SELECT 1"), true);
   assert.equal(f.calls.some(x => x[0] === "redis"), true);
   assert.equal(f.calls.some(x => x[0] === "mailVerify"), true);
+});
+
+
+test("composition root rejects forged MFA session and challenge contexts", async () => {
+  const f = fixture();
+  const subsystem = createSccIdentitySubsystem(f.config);
+  assert.equal(await subsystem.mfaService.beginTotpEnrollment({
+    principalId: "human-1",
+    email: "user@example.test",
+    authContext: {
+      type: "scc_authenticated_session",
+      subject: "human-1",
+      sessionId: "forged-session",
+      sessionCredential: "forged-opaque-session",
+      recentPasswordAuthentication: true
+    }
+  }), null);
+  assert.equal(await subsystem.mfaService.verifyTotp({
+    principalId: "human-1",
+    factorId: "factor-1",
+    token: "123456",
+    authContext: {
+      type: "scc_mfa_login_challenge",
+      challengeHash: "a".repeat(64),
+      keyId: "challenge-v1"
+    }
+  }), false);
+  assert.equal(await subsystem.mfaService.generateRecoveryCodes({
+    principalId: "human-1",
+    factorId: "factor-1",
+    count: 8
+  }), null);
+  assert.equal(f.calls.some(x => x[0] === "pgPool" && /scc_auth_sessions/.test(x[1])), true);
+  assert.equal(f.calls.some(x => x[0] === "pgPool" && /scc_auth_challenges/.test(x[1])), true);
 });
 
 test("composition preflight fails closed when PostgreSQL, Redis or mail transport probes fail", async () => {
