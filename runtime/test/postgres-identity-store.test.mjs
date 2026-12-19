@@ -115,6 +115,24 @@ test("membership resolution binds trusted tenant/project context and deduplicate
   assert.equal(pool.calls.at(-1).sql, "RELEASE");
 });
 
+test("membership resolution denies suspended tenants and archived projects", async () => {
+  for (const statuses of [
+    { tenant_status: "suspended", project_status: "active" },
+    { tenant_status: "active", project_status: "archived" }
+  ]) {
+    const pool = fakePool({ rows: [{
+      tenant_id: "tenant-a", project_id: "project-a", membership_status: "active",
+      principal_status: "active", permission_id: "memory:read", ...statuses
+    }] });
+    const store = createPostgresIdentityStore({ pool });
+    const membership = await store.resolveMembership({
+      subject: "human-1", tenantId: "tenant-a", projectId: "project-a"
+    });
+    assert.equal(membership.active, false);
+    assert.deepEqual(membership.permissions, ["memory:read"]);
+  }
+});
+
 test("membership resolution returns inactive when no scoped membership exists", async () => {
   const pool = fakePool({ rows: [] });
   const store = createPostgresIdentityStore({ pool });
