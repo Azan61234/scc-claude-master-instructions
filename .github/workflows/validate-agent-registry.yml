@@ -70,7 +70,7 @@ jobs:
           node-version: "22"
       - name: Install pinned infrastructure test clients
         working-directory: runtime
-        run: npm install --no-save --package-lock=false pg@8.16.3 redis@5.8.2
+        run: npm install --no-save --package-lock=false pg@8.16.3 redis@5.8.2 argon2@0.45.3
       - name: Run unit and PostgreSQL/Redis integration tests
         working-directory: runtime
         run: node --test --test-concurrency=1 test/*.test.mjs
