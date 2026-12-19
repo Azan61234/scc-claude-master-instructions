@@ -10,6 +10,7 @@ function fixture({ denyRateLimit = false, rateLimitUnavailable = false } = {}) {
   const sent = [];
   const limiterCalls = [];
   let random = 0;
+  let failInvitationOnce = false;
   const hash = password => "$argon2id$" + createHash("sha256").update(password).digest("hex");
   const passwordHasher = {
     async hash(password) { return hash(password); },
