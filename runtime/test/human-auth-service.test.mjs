@@ -91,9 +91,10 @@ function fixture({ denyRateLimit = false, rateLimitUnavailable = false } = {}) {
     async revokeSession({ credential }) { return credential === "opaque"; },
     clearSessionCookie() { return "__Host-scc_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"; }
   };
+  const mfaCalls = [];
   const mfaService = {
-    async verifyTotp({ token }) { return token === "123456"; },
-    async consumeRecoveryCode({ code }) { return code === "RECOVERY-ONCE"; }
+    async verifyTotp({ token, authContext }) { mfaCalls.push(authContext); return token === "123456"; },
+    async consumeRecoveryCode({ code, authContext }) { mfaCalls.push(authContext); return code === "RECOVERY-ONCE"; }
   };
   const tokenKeyring = { async getKey() { return Buffer.alloc(32, 9); } };
   const rateLimiter = {
@@ -134,7 +135,7 @@ function fixture({ denyRateLimit = false, rateLimitUnavailable = false } = {}) {
     passwordHash: hash("correct horse battery staple"),
     mfaRequired: false, status: "active", emailVerifiedAt: null
   });
-  return { service, users, tokens, challenges, sent, limiterCalls, passwordHasher };
+  return { service, users, tokens, challenges, sent, limiterCalls, passwordHasher, mfaCalls };
 }
 
 test("invitation creates an unprivileged account and sends separate setup and verification links", async () => {
@@ -244,6 +245,8 @@ test("MFA login requires a one-time challenge and consumes TOTP or recovery proo
     challenge: pending.challenge, factorId: "totp-1", token: "123456"
   });
   assert.equal(complete.status, "authenticated");
+  assert.equal(f.mfaCalls[0].type, "scc_mfa_login_challenge");
+  assert.equal(f.mfaCalls[0].challengeHash.length, 64);
   assert.equal((await f.service.completeMfaLogin({
     challenge: pending.challenge, factorId: "totp-1", token: "123456"
   })).status, "invalid_credentials");

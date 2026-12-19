@@ -34,6 +34,8 @@ function fixture() {
   const service = createMfaService({
     store, totp, secretCipher, recoveryKeyring, recoveryKeyId: "recovery-v1",
     rateLimiter,
+    authorize: async ({ principalId, authContext }) => authContext.subject === principalId,
+    requireRecentAuthentication: async ({ principalId, authContext }) => authContext.subject === principalId && authContext.recent === true,
     now: () => 1_700_000_000_000,
     randomBytesImpl: size => Buffer.alloc(size, ++random)
   });
@@ -43,7 +45,7 @@ function fixture() {
 test("MFA enrollment stores only encrypted TOTP seed and returns provisioning URI", async () => {
   const f = fixture();
   const enrollment = await f.service.beginTotpEnrollment({
-    principalId: "human-1", email: "user@example.test"
+    principalId: "human-1", authContext: { subject: "human-1", recent: true }, email: "user@example.test"
   });
   assert.ok(enrollment.factorId);
   assert.match(enrollment.uri, /^otpauth:\/\/totp\//);
@@ -54,13 +56,13 @@ test("MFA enrollment stores only encrypted TOTP seed and returns provisioning UR
 test("MFA enrollment requires a valid TOTP and consumes its time step", async () => {
   const f = fixture();
   const enrollment = await f.service.beginTotpEnrollment({
-    principalId: "human-1", email: "user@example.test"
+    principalId: "human-1", authContext: { subject: "human-1", recent: true }, email: "user@example.test"
   });
   assert.equal(await f.service.confirmTotpEnrollment({
-    principalId: "human-1", factorId: enrollment.factorId, token: "000000"
+    principalId: "human-1", authContext: { subject: "human-1", recent: true }, factorId: enrollment.factorId, token: "000000"
   }), false);
   assert.equal(await f.service.confirmTotpEnrollment({
-    principalId: "human-1", factorId: enrollment.factorId, token: "123456"
+    principalId: "human-1", authContext: { subject: "human-1", recent: true }, factorId: enrollment.factorId, token: "123456"
   }), true);
   assert.equal(f.calls.some(x => x[0] === "activate"), true);
 });
@@ -68,13 +70,13 @@ test("MFA enrollment requires a valid TOTP and consumes its time step", async ()
 test("MFA verification is replay-safe through atomic time-step consumption", async () => {
   const f = fixture();
   const enrollment = await f.service.beginTotpEnrollment({
-    principalId: "human-1", email: "user@example.test"
+    principalId: "human-1", authContext: { subject: "human-1", recent: true }, email: "user@example.test"
   });
   await f.service.confirmTotpEnrollment({
-    principalId: "human-1", factorId: enrollment.factorId, token: "123456"
+    principalId: "human-1", authContext: { subject: "human-1", recent: true }, factorId: enrollment.factorId, token: "123456"
   });
   assert.equal(await f.service.verifyTotp({
-    principalId: "human-1", factorId: enrollment.factorId, token: "123456"
+    principalId: "human-1", authContext: { subject: "human-1", recent: true }, factorId: enrollment.factorId, token: "123456"
   }), false, "already-consumed enrollment step must not be accepted again");
   assert.equal(f.calls.some(x => x[0] === "consumeStep"), true);
 });
@@ -82,22 +84,22 @@ test("MFA verification is replay-safe through atomic time-step consumption", asy
 test("recovery codes are shown once, stored as keyed digests and consumed once", async () => {
   const f = fixture();
   const enrollment = await f.service.beginTotpEnrollment({
-    principalId: "human-1", email: "user@example.test"
+    principalId: "human-1", authContext: { subject: "human-1", recent: true }, email: "user@example.test"
   });
   await f.service.confirmTotpEnrollment({
-    principalId: "human-1", factorId: enrollment.factorId, token: "123456"
+    principalId: "human-1", authContext: { subject: "human-1", recent: true }, factorId: enrollment.factorId, token: "123456"
   });
   const codes = await f.service.generateRecoveryCodes({
-    principalId: "human-1", factorId: enrollment.factorId, count: 8
+    principalId: "human-1", authContext: { subject: "human-1", recent: true }, factorId: enrollment.factorId, count: 8
   });
   assert.equal(codes.length, 8);
   assert.equal(f.recovery.length, 8);
   assert.equal(codes.some(code => f.recovery.some(record => record.codeHash === code)), false);
   assert.equal(await f.service.consumeRecoveryCode({
-    principalId: "human-1", code: codes[0]
+    principalId: "human-1", authContext: { subject: "human-1", recent: true }, code: codes[0]
   }), true);
   assert.equal(await f.service.consumeRecoveryCode({
-    principalId: "human-1", code: codes[0]
+    principalId: "human-1", authContext: { subject: "human-1", recent: true }, code: codes[0]
   }), false);
 });
 
@@ -105,29 +107,55 @@ test("MFA operations fail closed when the distributed limiter denies or is unava
   const f = fixture();
   f.rateLimiter.consume = async () => ({ allowed: false });
   assert.equal(await f.service.beginTotpEnrollment({
-    principalId: "human-1", email: "user@example.test"
+    principalId: "human-1", authContext: { subject: "human-1", recent: true }, email: "user@example.test"
   }), null);
   f.rateLimiter.consume = async () => { throw new Error("Redis unavailable"); };
   assert.equal(await f.service.verifyTotp({
-    principalId: "human-1", factorId: "totp-1", token: "123456"
+    principalId: "human-1", authContext: { subject: "human-1", recent: true }, factorId: "totp-1", token: "123456"
   }), false);
 });
 
 test("MFA disable delegates atomic factor, recovery-code and session revocation", async () => {
   const f = fixture();
   const enrollment = await f.service.beginTotpEnrollment({
-    principalId: "human-1", email: "user@example.test"
+    principalId: "human-1", authContext: { subject: "human-1", recent: true }, email: "user@example.test"
   });
   assert.equal(await f.service.disableTotpFactor({
-    principalId: "human-1", factorId: enrollment.factorId
+    principalId: "human-1", authContext: { subject: "human-1", recent: true }, factorId: enrollment.factorId
   }), true);
   assert.equal(f.calls.some(x => x[0] === "disable"), true);
+});
+
+
+test("MFA security changes require trusted authorization and recent reauthentication", async () => {
+  const f = fixture();
+  const denied = { subject: "other-user", recent: true };
+  assert.equal(await f.service.beginTotpEnrollment({
+    principalId: "human-1", email: "user@example.test", authContext: denied
+  }), null);
+  assert.equal(await f.service.beginTotpEnrollment({
+    principalId: "human-1", email: "user@example.test", authContext: { subject: "human-1", recent: false }
+  }), null);
+  assert.equal(await f.service.beginTotpEnrollment({
+    principalId: "human-1", email: "user@example.test"
+  }), null);
+  assert.equal(f.calls.some(x => x[0] === "createFactor"), false);
+});
+
+test("MFA service refuses to construct without authorization and recent-authentication gates", () => {
+  const f = fixture();
+  assert.throws(() => createMfaService({
+    store: f.store, totp: { generateSecret() {}, generateUri() {}, verifyCode() {} },
+    secretCipher: { encrypt() {}, decrypt() {} },
+    recoveryKeyring: { getKey() {} }, recoveryKeyId: "recovery-v1",
+    rateLimiter: { consume() {} }
+  }), /authorization callback/);
 });
 
 test("MFA service validates required dependencies and recovery code limits", async () => {
   assert.throws(() => createMfaService(), /store/);
   const f = fixture();
   await assert.rejects(f.service.generateRecoveryCodes({
-    principalId: "human-1", factorId: "totp-1", count: 2
+    principalId: "human-1", authContext: { subject: "human-1", recent: true }, factorId: "totp-1", count: 2
   }), /between 8 and 20/);
 });

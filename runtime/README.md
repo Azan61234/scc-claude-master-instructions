@@ -67,6 +67,7 @@ const passwordHasher = createArgon2PasswordHasher({ argon2 });
 - `createTotpSecretCipher` uses Node AES-256-GCM and binds encrypted TOTP seed data to the principal and factor IDs. Only ciphertext and key ID belong in PostgreSQL.
 - `createTotpProvider` wraps pinned `otplib@13.6.0` and the Node crypto plugin; `createMfaService` implements enrollment, replay-safe verification, single-use recovery codes and atomic factor disable/session revocation.
 - `createRedisRateLimiter` provides atomic shared fixed-window limits and fails closed on Redis errors. MFA operations require this distributed limiter; password-login throttling and route-level IP/account policies still need to be wired.
+- MFA operations are guarded by live session revalidation or an active password-verified challenge; enrollment, recovery-code issuance and factor disable require recent password reauthentication.
 - human-auth-service.mjs provides invitation, email verification, password setup/reset, password login, MFA challenge and logout orchestration. browser-request-guard.mjs enforces exact-origin and session-bound CSRF checks for unsafe browser requests.
 - scc-service-identity-service.mjs provisions project-bound machine identities and one-time credentials, authenticates them and enforces exact tenant/project/scope checks. PostgreSQL creation, rotation, revocation and disable paths recheck human administrator permissions and write audit events.
 - scc-identity-http-handler.mjs supplies Fetch-compatible routes for login, MFA challenge, logout, password setup/reset and email verification. It enforces exact Origin, CSRF on authenticated logout, bounded JSON bodies, no-store headers and cookie-only session delivery.
@@ -155,3 +156,9 @@ Tests use an injected fake fetch implementation and cover host/method/header pin
 
 - scc-node-http-adapter.mjs bridges the Fetch-compatible auth handler into an existing Node http.Server, strips hop-by-hop/Host headers, and injects only a proxy-validated client IP. It does not start a server or configure TLS.
 - See Phase 7.13 for the trusted proxy and mounting contract.
+
+- scc-identity-subsystem.mjs composes all SCC-owned identity services, guards and handlers from injected infrastructure. Its preflight checks PostgreSQL, Redis, distinct allowlisted cryptographic keys, Argon2id, TOTP encryption and optional SMTP transport verification. It never starts a listener or reads .env files.
+- See Phase 7.14 for the startup and deployment contract.
+
+- scc-identity-stack.e2e.integration.test.mjs exercises the composed identity stack against disposable PostgreSQL/Redis with real Argon2id and otplib Node crypto: invitations, password setup/verification, sessions/CSRF, MFA enrollment/recovery, logout, password reset and scoped service credential rotation/revocation.
+- See Phase 7.15 for verified coverage and remaining production gates.
