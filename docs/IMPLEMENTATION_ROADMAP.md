@@ -94,7 +94,7 @@
 - [x] Durable approval request/decision/consumption lifecycle with separation of duties, exact payload binding, one-time use, tenant RLS and append-only audit.
 - [x] Unified write dispatch binds durable approval to the active fenced task and side-effect ledger; raw write adapters are hidden from public registry lookup and denied pre-execution claims are safely released.
 - [x] Reusable authenticated identity boundary with opaque session contexts, per-decision session revalidation, live tenant/project membership and permission checks, and fail-closed approval-store adapter.
-- [ ] Wire the identity boundary to SCC's selected identity provider and authoritative membership store; test real revocation and role changes.
+- [ ] Implement ZITADEL Cloud OIDC integration and authoritative PostgreSQL membership resolver per [ADR-0001](ADR-0001-ZITADEL-CLOUD-IDENTITY.md); test real token validation, revocation and role changes. (Provider selected; live integration awaits SCC-owned instance/configuration.)
 - [ ] Add approval UX, notifications, escalation and reviewed break-glass policy.
 - [ ] Provider-specific adapters and downstream business-contract tests for each production write workflow.
 - [ ] Production secret-manager integration, credential rotation and least-privilege review.
