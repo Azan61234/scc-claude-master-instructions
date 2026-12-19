@@ -96,7 +96,7 @@
 - [x] Reusable authenticated identity boundary with opaque session contexts, per-decision session revalidation, live tenant/project membership and permission checks, and fail-closed approval-store adapter.
 - [ ] Implement SCC-owned human authentication, secure sessions, MFA, service identities and authoritative PostgreSQL membership per [ADR-0002](ADR-0002-SCC-OWNED-IDENTITY.md); verify revocation, tenant isolation and recovery end to end.
 - [ ] Add approval UX, notifications, escalation and reviewed break-glass policy.
-- [ ] Provider-specific adapters and downstream business-contract tests for each production write workflow.
+- [ ] External-service adapters and downstream business-contract tests for each production write workflow.
 - [ ] Production secret-manager integration, credential rotation and least-privilege review.
 - [x] Bounded-cardinality Prometheus text exporter for the fixed runtime counters/gauges; no dynamic labels or tenant/task identifiers.
 - [x] Framework-neutral `/metrics` handler requiring an injected fail-closed monitoring authorization check.
