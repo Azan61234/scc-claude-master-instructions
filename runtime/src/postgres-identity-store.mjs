@@ -137,6 +137,130 @@ export function createPostgresIdentityStore({ pool } = {}) {
       });
     },
 
+    async findHumanByPrincipalId({ principalId } = {}) {
+      const principal = requiredText(principalId, "principalId", 128);
+      const result = await pool.query(
+        "SELECT u.principal_id, u.email_normalized, u.password_hash, " +
+        "u.email_verified_at, u.mfa_required, p.status " +
+        "FROM scc_human_users u JOIN scc_principals p ON p.principal_id = u.principal_id " +
+        "WHERE u.principal_id = $1 LIMIT 1",
+        [principal]
+      );
+      const row = result.rows[0];
+      if (!row) return null;
+      return Object.freeze({
+        principalId: row.principal_id,
+        email: row.email_normalized,
+        passwordHash: row.password_hash,
+        emailVerifiedAt: row.email_verified_at,
+        mfaRequired: row.mfa_required,
+        status: row.status
+      });
+    },
+
+    async createInvitedHuman({
+      principalId, email, tenantId, projectId, roleId, createdBy
+    } = {}) {
+      const principal = requiredText(principalId, "principalId", 128);
+      const normalizedEmail = requiredText(email, "email", 320).toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) throw new TypeError("email is invalid");
+      const tenant = requiredText(tenantId, "tenantId", 128);
+      const project = requiredText(projectId, "projectId", 128);
+      const role = requiredText(roleId, "roleId", 128);
+      const actor = requiredText(createdBy, "createdBy", 128);
+      return scopedTransaction(pool, { tenantId: tenant, projectId: project }, async client => {
+        const actorPermissions = await client.query(
+          "SELECT rp.permission_id FROM scc_tenant_memberships m " +
+          "JOIN scc_principals p ON p.principal_id = m.principal_id " +
+          "JOIN scc_human_users hu ON hu.principal_id = m.principal_id " +
+          "JOIN scc_role_permissions rp ON rp.role_id = m.role_id " +
+          "WHERE m.principal_id = $1 AND m.tenant_id = $2 AND m.project_id = $3 " +
+          "AND m.status = 'active' AND p.status = 'active' FOR SHARE OF m",
+          [actor, tenant, project]
+        );
+        const granted = new Set(actorPermissions.rows.map(row => row.permission_id));
+        if (!granted.has("identity:invite")) return null;
+        const targetPermissions = await client.query(
+          "SELECT permission_id FROM scc_role_permissions WHERE role_id = $1",
+          [role]
+        );
+        if (targetPermissions.rowCount < 1 ||
+            targetPermissions.rows.some(row => !granted.has(row.permission_id))) return null;
+        await client.query(
+          "INSERT INTO scc_principals (principal_id, principal_type) VALUES ($1, 'human')",
+          [principal]
+        );
+        await client.query(
+          "INSERT INTO scc_human_users (principal_id, email_normalized, password_hash, mfa_required) " +
+          "VALUES ($1, $2, NULL, FALSE)",
+          [principal, normalizedEmail]
+        );
+        await client.query(
+          "INSERT INTO scc_tenant_memberships (tenant_id, project_id, principal_id, role_id) " +
+          "VALUES ($1, $2, $3, $4)",
+          [tenant, project, principal, role]
+        );
+        await client.query(
+          "INSERT INTO scc_security_audit_events " +
+          "(event_id, actor_principal_id, tenant_id, project_id, event_type, outcome, metadata) " +
+          "VALUES ($1, $2, $3, $4, 'identity.human.invited', 'success', $5::jsonb)",
+          ["human-invite-" + randomUUID(), actor, tenant, project,
+            JSON.stringify({ principalId: principal, roleId: role })]
+        );
+        return Object.freeze({
+          principalId: principal, email: normalizedEmail,
+          tenantId: tenant, projectId: project, roleId: role, status: "invited"
+        });
+      });
+    },
+
+    async setMfaRequiredForProject({
+      principalId, required, updatedBy, tenantId, projectId, updatedAt = new Date()
+    } = {}) {
+      const target = requiredText(principalId, "principalId", 128);
+      const actor = requiredText(updatedBy, "updatedBy", 128);
+      const tenant = requiredText(tenantId, "tenantId", 128);
+      const project = requiredText(projectId, "projectId", 128);
+      if (typeof required !== "boolean") throw new TypeError("required must be a boolean");
+      const at = validDate(updatedAt, "updatedAt");
+      return scopedTransaction(pool, { tenantId: tenant, projectId: project }, async client => {
+        const authorized = await client.query(
+          "SELECT 1 FROM scc_tenant_memberships m " +
+          "JOIN scc_principals p ON p.principal_id = m.principal_id " +
+          "JOIN scc_human_users hu ON hu.principal_id = m.principal_id " +
+          "JOIN scc_role_permissions rp ON rp.role_id = m.role_id " +
+          "WHERE m.principal_id = $1 AND m.tenant_id = $2 AND m.project_id = $3 " +
+          "AND m.status = 'active' AND p.status = 'active' " +
+          "AND rp.permission_id = 'identity:manage' LIMIT 1 FOR SHARE OF m",
+          [actor, tenant, project]
+        );
+        if (authorized.rowCount !== 1) return false;
+        const updated = await client.query(
+          "UPDATE scc_human_users u SET mfa_required = $2 " +
+          "WHERE u.principal_id = $1 AND EXISTS (" +
+          "SELECT 1 FROM scc_tenant_memberships m WHERE m.principal_id = u.principal_id " +
+          "AND m.tenant_id = $3 AND m.project_id = $4 AND m.status = 'active') " +
+          "AND ($2 = FALSE OR EXISTS (SELECT 1 FROM scc_mfa_factors f " +
+          "WHERE f.principal_id = u.principal_id AND f.factor_type = 'totp' " +
+          "AND f.verified_at IS NOT NULL AND f.disabled_at IS NULL)) RETURNING u.principal_id",
+          [target, required, tenant, project]
+        );
+        if (updated.rowCount !== 1) return false;
+        await client.query(
+          "UPDATE scc_auth_sessions SET revoked_at = $2 WHERE principal_id = $1 AND revoked_at IS NULL",
+          [target, at]
+        );
+        await client.query(
+          "INSERT INTO scc_security_audit_events " +
+          "(event_id, actor_principal_id, tenant_id, project_id, event_type, outcome, metadata) " +
+          "VALUES ($1, $2, $3, $4, 'identity.mfa.policy_changed', 'success', $5::jsonb)",
+          ["mfa-policy-" + randomUUID(), actor, tenant, project,
+            JSON.stringify({ principalId: target, required })]
+        );
+        return true;
+      });
+    },
+
     async createEmailVerificationToken({ tokenHash, keyId, principalId, expiresAt } = {}) {
       const digest = validDigest(tokenHash, "tokenHash");
       const key = requiredText(keyId, "keyId", 128);
@@ -525,6 +649,10 @@ export function createPostgresIdentityStore({ pool } = {}) {
         await client.query(
           "UPDATE scc_human_users SET mfa_required = TRUE WHERE principal_id = $1",
           [principal]
+        );
+        await client.query(
+          "UPDATE scc_auth_sessions SET revoked_at = $2 WHERE principal_id = $1 AND revoked_at IS NULL",
+          [principal, at]
         );
         return true;
       });
