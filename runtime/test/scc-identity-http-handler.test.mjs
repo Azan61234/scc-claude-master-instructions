@@ -157,7 +157,7 @@ test("project invitation requires an authenticated CSRF-protected identity:invit
   const f = fixture();
   const response = await f.handler(post("/auth/invitations", {
     email: "new@example.test", tenantId: "tenant-a",
-    projectId: "project-a", roleId: "member"
+    projectId: "project-a", roleId: "member", password: "current password"
   }, {
     cookie: "__Host-scc_session=scc1.session-v1.secret",
     "x-scc-csrf": "valid-csrf"
@@ -167,6 +167,7 @@ test("project invitation requires an authenticated CSRF-protected identity:invit
   const call = f.calls.find(x => x[0] === "invite")[1];
   assert.equal(call.createdBy, "human-1");
   assert.equal(call.projectId, "project-a");
+  assert.equal(f.calls.filter(x => x[0] === "reauthenticate").length, 1);
 });
 
 test("MFA enrollment requires password reauthentication and clears session after activation", async () => {
@@ -216,7 +217,7 @@ test("recovery-code rotation and MFA disable require password reauthentication",
 test("MFA policy changes require identity:manage and revoke the target session", async () => {
   const f = fixture();
   const response = await f.handler(post("/auth/mfa/policy", {
-    principalId: "human-2", required: true, tenantId: "tenant-a", projectId: "project-a"
+    principalId: "human-2", required: true, tenantId: "tenant-a", projectId: "project-a", password: "current password"
   }, {
     cookie: "__Host-scc_session=scc1.session-v1.secret", "x-scc-csrf": "valid-csrf"
   }));
@@ -224,6 +225,30 @@ test("MFA policy changes require identity:manage and revoke the target session",
   assert.equal((await response.json()).updated, true);
   const authorization = f.calls.find(x => x[0] === "authorize")[1];
   assert.equal(authorization.permission, "identity:manage");
+  assert.equal(f.calls.some(x => x[0] === "reauthenticate"), true);
+});
+
+
+test("project invitation and MFA policy routes fail closed when password reauthentication fails", async () => {
+  const f = fixture({
+    humanAuthService: { async reauthenticate() { return null; } }
+  });
+  const headers = {
+    cookie: "__Host-scc_session=scc1.session-v1.secret",
+    "x-scc-csrf": "valid-csrf"
+  };
+  const invite = await f.handler(post("/auth/invitations", {
+    email: "new@example.test", tenantId: "tenant-a",
+    projectId: "project-a", roleId: "member", password: "wrong password"
+  }, headers));
+  assert.equal(invite.status, 401);
+  assert.equal(f.calls.some(x => x[0] === "invite"), false);
+  const policy = await f.handler(post("/auth/mfa/policy", {
+    principalId: "human-2", required: true, tenantId: "tenant-a",
+    projectId: "project-a", password: "wrong password"
+  }, headers));
+  assert.equal(policy.status, 401);
+  assert.equal(f.calls.some(x => x[0] === "mfaPolicy"), false);
 });
 
 test("request parser rejects invalid content types, malformed JSON and oversized bodies", async () => {
