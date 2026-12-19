@@ -143,6 +143,40 @@ test("membership resolution returns inactive when no scoped membership exists", 
   });
 });
 
+test("email verification token consumption is transactional and single-use", async () => {
+  const pool = fakePool({ rows: [{ principal_id: "human-1" }], rowCount: 1 });
+  const store = createPostgresIdentityStore({ pool });
+  assert.equal(await store.createEmailVerificationToken({
+    tokenHash: digest, keyId: "verify-v1", principalId: "human-1",
+    expiresAt: new Date(Date.now() + 60_000)
+  }), true);
+  assert.match(pool.calls.find(call => call.sql.includes("INSERT INTO scc_email_verification_tokens")).sql, /email_verified_at IS NULL/);
+  assert.equal(await store.consumeEmailVerificationToken({
+    tokenHash: digest, keyId: "verify-v1"
+  }), true);
+  assert.equal(pool.calls.some(call => call.sql.includes("COALESCE(email_verified_at")), true);
+  assert.equal(pool.calls.filter(call => call.sql === "BEGIN").length, 2);
+});
+
+test("password setup/reset token writes Argon2id hashes and revokes sessions", async () => {
+  const pool = fakePool({ rows: [{ principal_id: "human-1" }], rowCount: 1 });
+  const store = createPostgresIdentityStore({ pool });
+  assert.equal(await store.createPasswordSetupToken({
+    tokenHash: digest, keyId: "setup-v1", principalId: "human-1",
+    expiresAt: new Date(Date.now() + 60_000)
+  }), true);
+  assert.match(pool.calls.find(call => call.sql.includes("INSERT INTO scc_password_reset_tokens")).sql, /password_hash IS NULL/);
+  const hash = "$argon2id$test-encoded-password-hash";
+  assert.equal(await store.consumePasswordResetToken({
+    tokenHash: digest, keyId: "setup-v1", passwordHash: hash
+  }), true);
+  assert.equal(pool.calls.some(call => call.sql.includes("SET password_hash = $2")), true);
+  assert.equal(pool.calls.some(call => call.sql.includes("UPDATE scc_auth_sessions")), true);
+  await assert.rejects(store.consumePasswordResetToken({
+    tokenHash: digest, keyId: "setup-v1", passwordHash: "bcrypt-hash"
+  }), /Argon2id/);
+});
+
 test("TOTP repository validates encrypted factors and atomically consumes steps", async () => {
   const pool = fakePool({ rows: [{
     factor_id: "totp-1", principal_id: "human-1",
