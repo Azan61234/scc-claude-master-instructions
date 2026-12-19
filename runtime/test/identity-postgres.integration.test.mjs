@@ -177,6 +177,12 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
       sessionHash, keyId: "test-session-key-v1"
     }), null);
 
+    const mfaSessionHash = "c".repeat(64);
+    await identityStore.createSession({
+      sessionHash: mfaSessionHash, keyId: "test-session-key-v1",
+      principalId: repositoryPrincipal, expiresAt: new Date(Date.now() + 60_000)
+    });
+
     // Exercise full MFA enrollment, replay rejection and recovery-code
     // consumption against the real PostgreSQL store and pinned otplib provider.
     const otplib = await import("otplib");
@@ -232,6 +238,9 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
     assert.equal(await mfaService.disableTotpFactor({
       principalId: repositoryPrincipal, factorId: enrollment.factorId
     }), true);
+    assert.equal(await identityStore.findActiveSession({
+      sessionHash: mfaSessionHash, keyId: "test-session-key-v1"
+    }), null, "disabling MFA must revoke all existing sessions atomically");
     assert.equal(await mfaService.verifyTotp({
       principalId: repositoryPrincipal, factorId: enrollment.factorId, token: secondCode
     }), false);
