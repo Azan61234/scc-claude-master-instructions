@@ -229,6 +229,97 @@ export function createPostgresIdentityStore({ pool } = {}) {
       });
     },
 
+    async setMfaRequired({ principalId, required } = {}) {
+      const principal = requiredText(principalId, "principalId", 128);
+      if (typeof required !== "boolean") throw new TypeError("required must be a boolean");
+      const result = await pool.query(
+        `UPDATE scc_human_users u SET mfa_required = $2
+          WHERE u.principal_id = $1
+            AND EXISTS (SELECT 1 FROM scc_principals p
+                         WHERE p.principal_id = u.principal_id AND p.status = 'active')
+            AND ($2 = FALSE OR EXISTS (
+              SELECT 1 FROM scc_mfa_factors f
+               WHERE f.principal_id = u.principal_id AND f.factor_type = 'totp'
+                 AND f.verified_at IS NOT NULL AND f.disabled_at IS NULL
+            ))
+          RETURNING u.principal_id`,
+        [principal, required]
+      );
+      return result.rowCount === 1;
+    },
+
+    async createAuthChallenge({ challengeHash, keyId, principalId, expiresAt } = {}) {
+      const digest = validDigest(challengeHash, "challengeHash");
+      const key = requiredText(keyId, "keyId", 128);
+      const principal = requiredText(principalId, "principalId", 128);
+      const expiry = validDate(expiresAt, "expiresAt");
+      const result = await pool.query(
+        `INSERT INTO scc_auth_challenges
+           (challenge_hash, key_id, principal_id, purpose, expires_at)
+         SELECT $1, $2, u.principal_id, 'mfa_login', $4
+           FROM scc_human_users u
+           JOIN scc_principals p ON p.principal_id = u.principal_id
+          WHERE u.principal_id = $3 AND u.mfa_required = TRUE AND p.status = 'active'
+            AND EXISTS (
+              SELECT 1 FROM scc_mfa_factors f
+               WHERE f.principal_id = u.principal_id AND f.factor_type = 'totp'
+                 AND f.verified_at IS NOT NULL AND f.disabled_at IS NULL
+            )
+         RETURNING challenge_hash`,
+        [digest, key, principal, expiry]
+      );
+      return result.rowCount === 1;
+    },
+
+    async findActiveAuthChallenge({ challengeHash, keyId, now = new Date() } = {}) {
+      const digest = validDigest(challengeHash, "challengeHash");
+      const key = requiredText(keyId, "keyId", 128);
+      const at = validDate(now, "now");
+      const result = await pool.query(
+        `SELECT c.principal_id
+           FROM scc_auth_challenges c
+           JOIN scc_principals p ON p.principal_id = c.principal_id
+           JOIN scc_human_users u ON u.principal_id = c.principal_id
+          WHERE c.challenge_hash = $1 AND c.key_id = $2
+            AND c.purpose = 'mfa_login' AND c.consumed_at IS NULL
+            AND c.expires_at > $3 AND p.status = 'active' AND u.mfa_required = TRUE
+            AND EXISTS (
+              SELECT 1 FROM scc_mfa_factors f
+               WHERE f.principal_id = c.principal_id AND f.factor_type = 'totp'
+                 AND f.verified_at IS NOT NULL AND f.disabled_at IS NULL
+            )
+          LIMIT 1`,
+        [digest, key, at]
+      );
+      return result.rows[0] ? { principalId: result.rows[0].principal_id } : null;
+    },
+
+    async consumeAuthChallenge({ challengeHash, keyId, now = new Date() } = {}) {
+      const digest = validDigest(challengeHash, "challengeHash");
+      const key = requiredText(keyId, "keyId", 128);
+      const at = validDate(now, "now");
+      const result = await pool.query(
+        `UPDATE scc_auth_challenges c SET consumed_at = $3
+          WHERE c.challenge_hash = $1 AND c.key_id = $2
+            AND c.purpose = 'mfa_login' AND c.consumed_at IS NULL
+            AND c.expires_at > $3
+            AND EXISTS (
+              SELECT 1 FROM scc_human_users u
+              JOIN scc_principals p ON p.principal_id = u.principal_id
+               WHERE u.principal_id = c.principal_id
+                 AND u.mfa_required = TRUE AND p.status = 'active'
+            )
+            AND EXISTS (
+              SELECT 1 FROM scc_mfa_factors f
+               WHERE f.principal_id = c.principal_id AND f.factor_type = 'totp'
+                 AND f.verified_at IS NOT NULL AND f.disabled_at IS NULL
+            )
+          RETURNING c.principal_id`,
+        [digest, key, at]
+      );
+      return result.rows[0] ? { principalId: result.rows[0].principal_id } : null;
+    },
+
     async createSession({ sessionHash, keyId, principalId, expiresAt, rotatedFrom = null } = {}) {
       const digest = validDigest(sessionHash, "sessionHash");
       const key = requiredText(keyId, "keyId", 128);
@@ -442,6 +533,9 @@ export function createPostgresIdentityStore({ pool } = {}) {
           `UPDATE scc_mfa_factors SET disabled_at = $3
             WHERE principal_id = $1 AND factor_id = $2
               AND factor_type = 'totp' AND disabled_at IS NULL
+              AND EXISTS (SELECT 1 FROM scc_human_users u
+                           WHERE u.principal_id = scc_mfa_factors.principal_id
+                             AND u.mfa_required = FALSE)
             RETURNING factor_id`,
           [principal, factor, at]
         );
