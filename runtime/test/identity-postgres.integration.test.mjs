@@ -6,6 +6,9 @@ import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { getIntegrationTestConfig } from "./integration-test-config.mjs";
 import { createPostgresIdentityStore } from "../src/postgres-identity-store.mjs";
+import { createMfaService } from "../src/mfa-service.mjs";
+import { createTotpProvider } from "../src/totp-provider.mjs";
+import { createTotpSecretCipher } from "../src/totp-secret-cipher.mjs";
 
 const config = getIntegrationTestConfig();
 
@@ -173,6 +176,68 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
     assert.equal(await identityStore.findActiveSession({
       sessionHash, keyId: "test-session-key-v1"
     }), null);
+
+    // Exercise full MFA enrollment, replay rejection and recovery-code
+    // consumption against the real PostgreSQL store and pinned otplib provider.
+    const otplib = await import("otplib");
+    const nodeCrypto = await import("@otplib/plugin-crypto-node");
+    const totpProvider = createTotpProvider({ totp: otplib, crypto: nodeCrypto.crypto });
+    const mfaKeyring = {
+      async getKey(keyId) {
+        if (keyId === "mfa-v1") return Buffer.alloc(32, 4);
+        if (keyId === "recovery-v1") return Buffer.alloc(32, 5);
+        throw new Error("unknown test key");
+      }
+    };
+    let mfaNow = Math.floor(Date.now() / 30_000) * 30_000;
+    const mfaService = createMfaService({
+      store: identityStore,
+      totp: totpProvider,
+      secretCipher: createTotpSecretCipher({ keyring: mfaKeyring, activeKeyId: "mfa-v1" }),
+      recoveryKeyring: mfaKeyring,
+      recoveryKeyId: "recovery-v1",
+      now: () => mfaNow
+    });
+    const enrollment = await mfaService.beginTotpEnrollment({
+      principalId: repositoryPrincipal,
+      email: "repository-" + suffix + "@example.test"
+    });
+    const provisionedSecret = new URL(enrollment.uri).searchParams.get("secret");
+    const firstCode = await totpProvider.generateCode({
+      secret: provisionedSecret, epoch: Math.floor(mfaNow / 1000)
+    });
+    assert.equal(await mfaService.confirmTotpEnrollment({
+      principalId: repositoryPrincipal, factorId: enrollment.factorId, token: firstCode
+    }), true);
+    mfaNow += 30_000;
+    const secondCode = await totpProvider.generateCode({
+      secret: provisionedSecret, epoch: Math.floor(mfaNow / 1000)
+    });
+    assert.equal(await mfaService.verifyTotp({
+      principalId: repositoryPrincipal, factorId: enrollment.factorId, token: secondCode
+    }), true);
+    assert.equal(await mfaService.verifyTotp({
+      principalId: repositoryPrincipal, factorId: enrollment.factorId, token: secondCode
+    }), false, "a TOTP step may only be consumed once");
+    const recovery = await mfaService.generateRecoveryCodes({
+      principalId: repositoryPrincipal, factorId: enrollment.factorId, count: 8
+    });
+    assert.equal(recovery.length, 8);
+    assert.equal(await mfaService.consumeRecoveryCode({
+      principalId: repositoryPrincipal, code: recovery[0]
+    }), true);
+    assert.equal(await mfaService.consumeRecoveryCode({
+      principalId: repositoryPrincipal, code: recovery[0]
+    }), false);
+    assert.equal(await mfaService.disableTotpFactor({
+      principalId: repositoryPrincipal, factorId: enrollment.factorId
+    }), true);
+    assert.equal(await mfaService.verifyTotp({
+      principalId: repositoryPrincipal, factorId: enrollment.factorId, token: secondCode
+    }), false);
+    assert.equal(await mfaService.consumeRecoveryCode({
+      principalId: repositoryPrincipal, code: recovery[1]
+    }), false, "disabling MFA revokes remaining recovery codes");
 
     await assert.rejects(
       app.query("UPDATE scc_security_audit_events SET outcome = 'failure' WHERE event_id = $1", ["event-" + suffix]),
