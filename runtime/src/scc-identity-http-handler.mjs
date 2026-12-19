@@ -66,11 +66,13 @@ function sessionCredential(request) {
 
 function trustedMfaContext(identity) {
   if (!identity || typeof identity.subject !== "string" ||
-      typeof identity.sessionId !== "string" || !identity.sessionId) return null;
+      typeof identity.sessionId !== "string" || !identity.sessionId ||
+      typeof identity.sessionCredential !== "string" || !identity.sessionCredential) return null;
   return Object.freeze({
     type: "scc_authenticated_session",
     subject: identity.subject,
     sessionId: identity.sessionId,
+    sessionCredential: identity.sessionCredential,
     recentPasswordAuthentication: true
   });
 }
@@ -131,7 +133,9 @@ export function createSccIdentityHttpHandler({
   async function authenticate(request) {
     const credential = sessionCredential(request);
     if (!credential) return null;
-    return identityRuntime.authenticate({ credential });
+    const identity = await identityRuntime.authenticate({ credential });
+    if (!identity) return null;
+    return Object.freeze({ ...identity, sessionCredential: credential });
   }
 
   async function requireCsrf(request, identity) {
