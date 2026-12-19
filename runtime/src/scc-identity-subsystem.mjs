@@ -101,9 +101,6 @@ export function createSccIdentitySubsystem({
   if (!Array.isArray(allowedOrigins) || allowedOrigins.length < 1) {
     throw new TypeError("allowedOrigins must contain the SCC browser origins");
   }
-  if (typeof publicOrigin !== "string" || !allowedOrigins.includes(publicOrigin)) {
-    throw new TypeError("publicOrigin must be included in the exact allowedOrigins list");
-  }
 
   const keyring = createSccSecretKeyring({ secretProvider, keyMap });
   const store = createPostgresIdentityStore({ pool });
@@ -146,6 +143,9 @@ export function createSccIdentitySubsystem({
   const nodeHandler = createSccNodeHttpAdapter({
     fetchHandler, publicOrigin, getClientIp: getTrustedClientIp
   });
+  if (!allowedOrigins.includes(publicOrigin)) {
+    throw new TypeError("publicOrigin must be included in the exact allowedOrigins list");
+  }
 
   async function preflight() {
     const ids = [...Object.keys(keyMap)];
