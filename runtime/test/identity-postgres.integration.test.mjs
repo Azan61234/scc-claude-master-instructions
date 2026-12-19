@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { getIntegrationTestConfig } from "./integration-test-config.mjs";
+import { createPostgresIdentityStore } from "../src/postgres-identity-store.mjs";
 
 const config = getIntegrationTestConfig();
 
@@ -30,6 +31,9 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
     await admin.query("ALTER ROLE scc_runtime_test PASSWORD 'scc_runtime_test' NOSUPERUSER NOBYPASSRLS");
     await admin.query("GRANT USAGE ON SCHEMA public TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_projects, scc_tenant_memberships TO scc_runtime_test");
+    await admin.query("GRANT SELECT, INSERT ON scc_principals, scc_human_users TO scc_runtime_test");
+    await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_auth_sessions TO scc_runtime_test");
+    await admin.query("GRANT SELECT ON scc_role_permissions TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_security_audit_events TO scc_runtime_test");
 
     const role = await app.query("SELECT current_user, r.rolsuper, r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user");
@@ -80,6 +84,52 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
       ["event-" + suffix, principal, tenantA, projectA]
     );
     await app.query("COMMIT");
+
+    // Exercise the repository against real PostgreSQL: principal creation,
+    // opaque session lifecycle and live permission resolution all use SCC tables.
+    const identityStore = createPostgresIdentityStore({ pool: app });
+    const repositoryPrincipal = "repository-human-" + suffix;
+    await identityStore.createHumanIdentity({
+      principalId: repositoryPrincipal,
+      email: "repository-" + suffix + "@example.test",
+      passwordHash: "$argon2id$integration-placeholder-hash"
+    });
+    await admin.query(
+      "INSERT INTO scc_tenant_memberships (tenant_id, project_id, principal_id, role_id) VALUES ($1, $2, $3, $4)",
+      [tenantA, projectA, repositoryPrincipal, roleId]
+    );
+    const permissionId = "identity:read-" + suffix;
+    await admin.query("INSERT INTO scc_permissions (permission_id) VALUES ($1)", [permissionId]);
+    await admin.query("INSERT INTO scc_role_permissions (role_id, permission_id) VALUES ($1, $2)", [roleId, permissionId]);
+
+    const sessionHash = "b".repeat(64);
+    const createdSession = await identityStore.createSession({
+      sessionHash, keyId: "test-session-key-v1", principalId: repositoryPrincipal,
+      expiresAt: new Date(Date.now() + 60_000)
+    });
+    assert.equal(createdSession.principalId, repositoryPrincipal);
+    assert.equal((await identityStore.findActiveSession({
+      sessionHash, keyId: "test-session-key-v1"
+    })).principalId, repositoryPrincipal);
+    assert.equal(await identityStore.touchSession({
+      sessionHash, keyId: "test-session-key-v1"
+    }), true);
+    const liveMembership = await identityStore.resolveMembership({
+      subject: repositoryPrincipal, tenantId: tenantA, projectId: projectA
+    });
+    assert.equal(liveMembership.active, true);
+    assert.deepEqual(liveMembership.permissions, [permissionId]);
+    await identityStore.recordSecurityEvent({
+      eventId: "repository-event-" + suffix,
+      actorPrincipalId: repositoryPrincipal, tenantId: tenantA, projectId: projectA,
+      eventType: "identity.session.created", outcome: "success"
+    });
+    assert.equal(await identityStore.revokeSession({
+      sessionHash, keyId: "test-session-key-v1"
+    }), true);
+    assert.equal(await identityStore.findActiveSession({
+      sessionHash, keyId: "test-session-key-v1"
+    }), null);
 
     await assert.rejects(
       app.query("UPDATE scc_security_audit_events SET outcome = 'failure' WHERE event_id = $1", ["event-" + suffix]),
