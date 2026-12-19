@@ -209,7 +209,7 @@ test("SCC identity end-to-end: invitation, password, MFA, session, reset and wor
     const enrollment = await beginEnrollment.json();
     const secret = new URL(enrollment.uri).searchParams.get("secret");
     const enrollmentCode = await subsystem.totp.generateCode({
-      secret, epoch: Math.floor(Date.now() / 1000)
+      secret, epoch: Math.floor(Date.now() / 30_000) * 30 - 30
     });
     const confirmEnrollment = await post("/auth/mfa/enroll/confirm", {
       factorId: enrollment.factorId, token: enrollmentCode, password: userPassword
@@ -222,7 +222,7 @@ test("SCC identity end-to-end: invitation, password, MFA, session, reset and wor
     assert.equal(totpLogin.status, 200);
     const totpChallenge = (await totpLogin.json()).challenge;
     const loginCode = await subsystem.totp.generateCode({
-      secret, epoch: Math.floor(Date.now() / 30_000) * 30 + 30
+      secret, epoch: Math.floor(Date.now() / 1000)
     });
     const totpCompleted = await post("/auth/mfa/complete", {
       challenge: totpChallenge, factorId: enrollment.factorId, token: loginCode
