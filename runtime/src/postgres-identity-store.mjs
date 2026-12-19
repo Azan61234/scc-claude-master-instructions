@@ -161,14 +161,17 @@ export function createPostgresIdentityStore({ pool } = {}) {
     async createInvitedHuman({
       principalId, email, tenantId, projectId, roleId, createdBy
     } = {}) {
-      const principal = requiredText(principalId, "principalId", 128);
+      const requestedPrincipal = requiredText(principalId, "principalId", 128);
       const normalizedEmail = requiredText(email, "email", 320).toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) throw new TypeError("email is invalid");
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) throw new TypeError("email is invalid");
       const tenant = requiredText(tenantId, "tenantId", 128);
       const project = requiredText(projectId, "projectId", 128);
       const role = requiredText(roleId, "roleId", 128);
       const actor = requiredText(createdBy, "createdBy", 128);
       return scopedTransaction(pool, { tenantId: tenant, projectId: project }, async client => {
+        // Serialize invitations for the same normalized email to make retries
+        // idempotent even when mail delivery failed after account creation.
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [normalizedEmail]);
         const actorPermissions = await client.query(
           "SELECT rp.permission_id FROM scc_tenant_memberships m " +
           "JOIN scc_principals p ON p.principal_id = m.principal_id " +
@@ -186,30 +189,64 @@ export function createPostgresIdentityStore({ pool } = {}) {
         );
         if (targetPermissions.rowCount < 1 ||
             targetPermissions.rows.some(row => !granted.has(row.permission_id))) return null;
-        await client.query(
-          "INSERT INTO scc_principals (principal_id, principal_type) VALUES ($1, 'human')",
-          [principal]
+
+        const existing = await client.query(
+          "SELECT u.principal_id, u.password_hash, u.email_verified_at, p.status " +
+          "FROM scc_human_users u JOIN scc_principals p ON p.principal_id = u.principal_id " +
+          "WHERE u.email_normalized = $1 FOR UPDATE OF u, p",
+          [normalizedEmail]
         );
-        await client.query(
-          "INSERT INTO scc_human_users (principal_id, email_normalized, password_hash, mfa_required) " +
-          "VALUES ($1, $2, NULL, FALSE)",
-          [principal, normalizedEmail]
-        );
-        await client.query(
-          "INSERT INTO scc_tenant_memberships (tenant_id, project_id, principal_id, role_id) " +
-          "VALUES ($1, $2, $3, $4)",
-          [tenant, project, principal, role]
-        );
+        let actualPrincipal = requestedPrincipal;
+        let emailVerified = false;
+        let reused = false;
+        if (existing.rowCount === 1) {
+          const row = existing.rows[0];
+          if (row.password_hash !== null || row.status !== "active") return null;
+          actualPrincipal = row.principal_id;
+          emailVerified = row.email_verified_at !== null;
+          const membership = await client.query(
+            "SELECT role_id, status FROM scc_tenant_memberships " +
+            "WHERE tenant_id = $1 AND project_id = $2 AND principal_id = $3 FOR UPDATE",
+            [tenant, project, actualPrincipal]
+          );
+          if (membership.rowCount === 1) {
+            if (membership.rows[0].role_id !== role || membership.rows[0].status !== "active") return null;
+          } else {
+            await client.query(
+              "INSERT INTO scc_tenant_memberships (tenant_id, project_id, principal_id, role_id) " +
+              "VALUES ($1, $2, $3, $4)",
+              [tenant, project, actualPrincipal, role]
+            );
+          }
+          reused = true;
+        } else {
+          await client.query(
+            "INSERT INTO scc_principals (principal_id, principal_type) VALUES ($1, 'human')",
+            [actualPrincipal]
+          );
+          await client.query(
+            "INSERT INTO scc_human_users (principal_id, email_normalized, password_hash, mfa_required) " +
+            "VALUES ($1, $2, NULL, FALSE)",
+            [actualPrincipal, normalizedEmail]
+          );
+          await client.query(
+            "INSERT INTO scc_tenant_memberships (tenant_id, project_id, principal_id, role_id) " +
+            "VALUES ($1, $2, $3, $4)",
+            [tenant, project, actualPrincipal, role]
+          );
+        }
         await client.query(
           "INSERT INTO scc_security_audit_events " +
           "(event_id, actor_principal_id, tenant_id, project_id, event_type, outcome, metadata) " +
-          "VALUES ($1, $2, $3, $4, 'identity.human.invited', 'success', $5::jsonb)",
+          "VALUES ($1, $2, $3, $4, $5, 'success', $6::jsonb)",
           ["human-invite-" + randomUUID(), actor, tenant, project,
-            JSON.stringify({ principalId: principal, roleId: role })]
+            reused ? "identity.human.invitation_resent" : "identity.human.invited",
+            JSON.stringify({ principalId: actualPrincipal, roleId: role, reused })]
         );
         return Object.freeze({
-          principalId: principal, email: normalizedEmail,
-          tenantId: tenant, projectId: project, roleId: role, status: "invited"
+          principalId: actualPrincipal, email: normalizedEmail,
+          tenantId: tenant, projectId: project, roleId: role,
+          status: "invited", emailVerified, reused
         });
       });
     },
