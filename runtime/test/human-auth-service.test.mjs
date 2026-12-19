@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createHumanAuthService } from "../src/human-auth-service.mjs";
 
-function fixture() {
+function fixture({ denyRateLimit = false, rateLimitUnavailable = false } = {}) {
   const users = new Map();
   const tokens = new Map();
   const challenges = new Map();
@@ -86,7 +86,8 @@ function fixture() {
   const rateLimiter = {
     async consume(key, options) {
       limiterCalls.push({ key, options });
-      return { allowed: true };
+      if (rateLimitUnavailable) throw new Error("Redis unavailable");
+      return { allowed: !denyRateLimit };
     }
   };
   const mailer = {
@@ -186,21 +187,18 @@ test("unknown, unverified and wrong-password accounts receive the same login res
   ]);
 });
 
-test("login fails closed when distributed account or IP rate limit is denied", async () => {
-  const f = fixture();
-  f.service; // Keep the constructed service; replace the shared limiter behavior via its call fixture.
-  const limited = fixture();
-  limited.limiterCalls.length = 0;
-  // The limiter object is captured by the service, so construct a fresh service with a denied limiter.
-  const denied = {
-    async consume() { return { allowed: false }; }
-  };
-  const original = createHumanAuthService;
-  assert.equal(typeof original, "function");
-  const user = await limited.service.login({
+test("login fails closed when distributed account or IP rate limit is denied or unavailable", async () => {
+  const denied = fixture({ denyRateLimit: true });
+  const limited = await denied.service.login({
     email: "user@example.test", password: "correct horse battery staple", clientIp: "127.0.0.1"
   });
-  assert.equal(user.status, "authenticated");
+  assert.equal(limited.status, "rate_limited");
+
+  const unavailable = fixture({ rateLimitUnavailable: true });
+  const failedClosed = await unavailable.service.login({
+    email: "user@example.test", password: "correct horse battery staple", clientIp: "127.0.0.1"
+  });
+  assert.equal(failedClosed.status, "rate_limited");
 });
 
 test("MFA login requires a one-time challenge and consumes TOTP or recovery proof", async () => {
@@ -252,9 +250,9 @@ test("password policy, trusted proxy IP and base URL requirements are enforced",
   await assert.rejects(f.service.completePasswordReset({
     token: "invalid", newPassword: "short"
   }), /12 characters/);
-  await assert.rejects(f.service.login({
+  assert.equal((await f.service.login({
     email: "user@example.test", password: "correct horse battery staple", clientIp: "not-an-ip"
-  }), /invalid_credentials|trusted/);
+  })).status, "rate_limited");
   assert.throws(() => createHumanAuthService({
     store: {}, passwordHasher: f.passwordHasher, baseUrl: "http://example.com"
   }), /store/);
