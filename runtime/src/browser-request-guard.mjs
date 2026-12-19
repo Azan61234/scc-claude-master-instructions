@@ -57,6 +57,10 @@ export function createBrowserRequestGuard({
   }
 
   return Object.freeze({
+    isAllowedOrigin(origin) {
+      return origins.has(origin);
+    },
+
     async issueCsrfToken({ sessionDigest: rawDigest } = {}) {
       const digest = sessionDigest(rawDigest);
       const random = randomBytesImpl(32);

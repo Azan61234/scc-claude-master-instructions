@@ -62,6 +62,54 @@ test("provider verification errors fail closed and malformed stored hashes need 
   assert.equal(hasher.needsRehash("not-a-hash"), true);
 });
 
+test("Argon2 work is bounded to configured concurrency", async () => {
+  let active = 0;
+  let maximum = 0;
+  const f = fakeArgon2({
+    async hash(password, options) {
+      active += 1;
+      maximum = Math.max(maximum, active);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      active -= 1;
+      return "$argon2id$v=19$m=65536,t=3,p=4$test$salt";
+    }
+  });
+  const hasher = createArgon2PasswordHasher({
+    argon2: f.argon2, maxConcurrent: 2, maxQueue: 8
+  });
+  await Promise.all(Array.from({ length: 8 }, (_, index) => hasher.hash("password-" + index)));
+  assert.equal(maximum, 2);
+});
+
+test("Argon2 queue rejects excess work and verification fails closed when full", async () => {
+  let release;
+  let entered;
+  const enteredPromise = new Promise(resolve => { entered = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const f = fakeArgon2({
+    async hash() {
+      entered();
+      await gate;
+      return "$argon2id$v=19$m=65536,t=3,p=4$test$salt";
+    },
+    async verify() {
+      entered();
+      await gate;
+      return true;
+    }
+  });
+  const hasher = createArgon2PasswordHasher({
+    argon2: f.argon2, maxConcurrent: 1, maxQueue: 1
+  });
+  const first = hasher.hash("first password");
+  await enteredPromise;
+  const second = hasher.hash("second password");
+  await assert.rejects(hasher.hash("third password"), /work queue is full/);
+  assert.equal(await hasher.verify("$argon2id$valid", "fourth password"), false);
+  release();
+  await Promise.all([first, second]);
+});
+
 test("password size and Argon2 policy bounds are enforced", async () => {
   const f = fakeArgon2();
   assert.throws(() => createArgon2PasswordHasher({
