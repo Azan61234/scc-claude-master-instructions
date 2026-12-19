@@ -813,28 +813,83 @@ export function createPostgresIdentityStore({ pool } = {}) {
       return result.rowCount === 1;
     },
 
-    async revokeServiceCredential({ credentialHash, keyId, revokedAt = new Date() } = {}) {
+    async revokeServiceCredential({
+      credentialHash, keyId, revokedBy, revokedAt = new Date()
+    } = {}) {
       const digest = validDigest(credentialHash, "credentialHash");
       const key = requiredText(keyId, "keyId", 128);
+      const actor = requiredText(revokedBy, "revokedBy", 128);
       const at = validDate(revokedAt, "revokedAt");
-      const result = await pool.query(
-        "UPDATE scc_service_credentials SET revoked_at = $3 " +
-        "WHERE credential_hash = $1 AND key_id = $2 AND revoked_at IS NULL RETURNING credential_hash",
-        [digest, key, at]
-      );
-      return result.rowCount === 1;
+      return transaction(pool, async client => {
+        const credential = await client.query(
+          "SELECT c.principal_id, si.tenant_id, si.project_id " +
+          "FROM scc_service_credentials c JOIN scc_service_identities si ON si.principal_id = c.principal_id " +
+          "WHERE c.credential_hash = $1 AND c.key_id = $2 AND c.revoked_at IS NULL FOR UPDATE OF c",
+          [digest, key]
+        );
+        if (credential.rowCount !== 1) return false;
+        const { tenant_id: tenant, project_id: project } = credential.rows[0];
+        await client.query(
+          "SELECT set_config('scc.tenant_id', $1, true), set_config('scc.project_id', $2, true)",
+          [tenant, project]
+        );
+        const authorized = await client.query(
+          "SELECT 1 FROM scc_tenant_memberships m " +
+          "JOIN scc_principals p ON p.principal_id = m.principal_id " +
+          "JOIN scc_human_users hu ON hu.principal_id = m.principal_id " +
+          "JOIN scc_role_permissions rp ON rp.role_id = m.role_id " +
+          "WHERE m.principal_id = $1 AND m.tenant_id = $2 AND m.project_id = $3 " +
+          "AND m.status = 'active' AND p.status = 'active' AND rp.permission_id = 'identity:manage' LIMIT 1",
+          [actor, tenant, project]
+        );
+        if (authorized.rowCount !== 1) return false;
+        const updated = await client.query(
+          "UPDATE scc_service_credentials SET revoked_at = $3 " +
+          "WHERE credential_hash = $1 AND key_id = $2 AND revoked_at IS NULL RETURNING credential_hash",
+          [digest, key, at]
+        );
+        if (updated.rowCount !== 1) return false;
+        await client.query(
+          "INSERT INTO scc_security_audit_events " +
+          "(event_id, actor_principal_id, tenant_id, project_id, event_type, outcome, metadata) " +
+          "VALUES ($1, $2, $3, $4, 'identity.service_credential.revoked', 'success', $5::jsonb)",
+          ["service-credential-revoke-" + randomUUID(), actor, tenant, project,
+            JSON.stringify({ servicePrincipalId: credential.rows[0].principal_id })]
+        );
+        return true;
+      });
     },
 
-    async disableServiceIdentity({ principalId, disabledAt = new Date() } = {}) {
+    async disableServiceIdentity({ principalId, disabledBy, disabledAt = new Date() } = {}) {
       const serviceId = requiredText(principalId, "principalId", 128);
+      const actor = requiredText(disabledBy, "disabledBy", 128);
       const at = validDate(disabledAt, "disabledAt");
       return transaction(pool, async client => {
-        const result = await client.query(
-          "UPDATE scc_service_identities SET disabled_at = $2 " +
-          "WHERE principal_id = $1 AND disabled_at IS NULL RETURNING tenant_id, project_id",
+        const identity = await client.query(
+          "SELECT tenant_id, project_id FROM scc_service_identities " +
+          "WHERE principal_id = $1 AND disabled_at IS NULL FOR UPDATE",
+          [serviceId]
+        );
+        if (identity.rowCount !== 1) return false;
+        const { tenant_id: tenant, project_id: project } = identity.rows[0];
+        await client.query(
+          "SELECT set_config('scc.tenant_id', $1, true), set_config('scc.project_id', $2, true)",
+          [tenant, project]
+        );
+        const authorized = await client.query(
+          "SELECT 1 FROM scc_tenant_memberships m " +
+          "JOIN scc_principals p ON p.principal_id = m.principal_id " +
+          "JOIN scc_human_users hu ON hu.principal_id = m.principal_id " +
+          "JOIN scc_role_permissions rp ON rp.role_id = m.role_id " +
+          "WHERE m.principal_id = $1 AND m.tenant_id = $2 AND m.project_id = $3 " +
+          "AND m.status = 'active' AND p.status = 'active' AND rp.permission_id = 'identity:manage' LIMIT 1",
+          [actor, tenant, project]
+        );
+        if (authorized.rowCount !== 1) return false;
+        await client.query(
+          "UPDATE scc_service_identities SET disabled_at = $2 WHERE principal_id = $1",
           [serviceId, at]
         );
-        if (result.rowCount !== 1) return false;
         await client.query(
           "UPDATE scc_service_credentials SET revoked_at = $2 WHERE principal_id = $1 AND revoked_at IS NULL",
           [serviceId, at]
@@ -842,6 +897,13 @@ export function createPostgresIdentityStore({ pool } = {}) {
         await client.query(
           "UPDATE scc_principals SET status = 'disabled' WHERE principal_id = $1",
           [serviceId]
+        );
+        await client.query(
+          "INSERT INTO scc_security_audit_events " +
+          "(event_id, actor_principal_id, tenant_id, project_id, event_type, outcome, metadata) " +
+          "VALUES ($1, $2, $3, $4, 'identity.service.disabled', 'success', $5::jsonb)",
+          ["service-disable-" + randomUUID(), actor, tenant, project,
+            JSON.stringify({ servicePrincipalId: serviceId })]
         );
         return true;
       });
