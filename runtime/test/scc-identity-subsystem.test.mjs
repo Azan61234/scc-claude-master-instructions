@@ -88,6 +88,29 @@ test("composition root wires all SCC-owned identity services without starting a 
   assert.equal(f.calls.some(x => x[0] === "mailVerify"), true);
 });
 
+test("composition preflight fails closed when PostgreSQL, Redis or mail transport probes fail", async () => {
+  const badDatabase = fixture({
+    pool: {
+      async connect() { return { async query() { return { rows: [], rowCount: 0 }; }, release() {} }; },
+      async query() { return { rows: [], rowCount: 0 }; }
+    }
+  });
+  await assert.rejects(createSccIdentitySubsystem(badDatabase.config).preflight(), /PostgreSQL startup preflight/);
+
+  const badRedis = fixture({
+    redisClient: { async eval() { return 0; } }
+  });
+  await assert.rejects(createSccIdentitySubsystem(badRedis.config).preflight(), /Redis startup preflight/);
+
+  const badMailer = fixture({
+    mailTransport: {
+      async sendMail() { return { messageId: "test" }; },
+      async verify() { return false; }
+    }
+  });
+  await assert.rejects(createSccIdentitySubsystem(badMailer.config).preflight(), /mail transport verification/);
+});
+
 test("composition root rejects missing infrastructure, key purposes and invalid origins", () => {
   const f = fixture();
   assert.throws(() => createSccIdentitySubsystem({ ...f.config, pool: null }), /PostgreSQL pool/);
