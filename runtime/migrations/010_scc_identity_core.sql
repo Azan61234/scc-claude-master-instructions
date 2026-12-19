@@ -128,6 +128,7 @@ CREATE TABLE IF NOT EXISTS scc_mfa_factors (
   secret_ciphertext BYTEA NOT NULL,
   encryption_key_id TEXT NOT NULL,
   verified_at TIMESTAMPTZ NULL,
+  last_totp_step BIGINT NULL CHECK (last_totp_step IS NULL OR last_totp_step >= 0),
   disabled_at TIMESTAMPTZ NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   CHECK (length(factor_id) BETWEEN 1 AND 128),
@@ -139,7 +140,92 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_scc_mfa_one_active_totp
   WHERE disabled_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS scc_mfa_recovery_codes (
-  recovery_code_hash CHAR(64) PRIMARY KEY CHECK (recovery_code_hash ~ '^[a-f0-9]{64}$'),
+  recovery_code_hash CHAR(64) PRIMARY KEY CHECK (recovery_code_hash ~ '^[a-f0-9]{64}
+  consumed_at TIMESTAMPTZ NULL
+);
+CREATE INDEX IF NOT EXISTS idx_scc_mfa_recovery_principal
+  ON scc_mfa_recovery_codes (principal_id) WHERE consumed_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS scc_service_identities (
+  principal_id TEXT PRIMARY KEY REFERENCES scc_principals(principal_id),
+  tenant_id TEXT NOT NULL REFERENCES scc_tenants(tenant_id),
+  display_name TEXT NOT NULL,
+  created_by TEXT NOT NULL REFERENCES scc_principals(principal_id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  disabled_at TIMESTAMPTZ NULL,
+  CHECK (length(display_name) BETWEEN 1 AND 200)
+);
+
+CREATE TABLE IF NOT EXISTS scc_service_credentials (
+  credential_hash CHAR(64) PRIMARY KEY CHECK (credential_hash ~ '^[a-f0-9]{64}$'),
+  key_id TEXT NOT NULL,
+  principal_id TEXT NOT NULL REFERENCES scc_service_identities(principal_id),
+  scopes TEXT[] NOT NULL DEFAULT '{}',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  expires_at TIMESTAMPTZ NOT NULL,
+  last_used_at TIMESTAMPTZ NULL,
+  revoked_at TIMESTAMPTZ NULL,
+  rotated_from CHAR(64) NULL,
+  CHECK (length(key_id) BETWEEN 1 AND 128),
+  CHECK (cardinality(scopes) <= 100),
+  CHECK (expires_at > created_at)
+);
+CREATE INDEX IF NOT EXISTS idx_scc_service_credentials_principal
+  ON scc_service_credentials (principal_id, expires_at DESC);
+
+CREATE TABLE IF NOT EXISTS scc_security_audit_events (
+  event_id TEXT PRIMARY KEY,
+  occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  actor_principal_id TEXT NULL,
+  tenant_id TEXT NULL,
+  project_id TEXT NULL,
+  event_type TEXT NOT NULL,
+  outcome TEXT NOT NULL CHECK (outcome IN ('success', 'denied', 'failure')),
+  correlation_id TEXT NULL,
+  metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+  CHECK (length(event_id) BETWEEN 1 AND 128),
+  CHECK (length(event_type) BETWEEN 1 AND 128),
+  CHECK (octet_length(metadata::text) <= 8192)
+);
+CREATE INDEX IF NOT EXISTS idx_scc_security_audit_tenant_time
+  ON scc_security_audit_events (tenant_id, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS idx_scc_security_audit_actor_time
+  ON scc_security_audit_events (actor_principal_id, occurred_at DESC);
+
+-- Tenant/project data is protected even when application code has a scope bug.
+ALTER TABLE scc_projects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE scc_projects FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS scc_projects_scope_policy ON scc_projects;
+CREATE POLICY scc_projects_scope_policy ON scc_projects
+  USING (tenant_id = current_setting('scc.tenant_id', true)
+     AND project_id = current_setting('scc.project_id', true))
+  WITH CHECK (tenant_id = current_setting('scc.tenant_id', true)
+     AND project_id = current_setting('scc.project_id', true));
+
+ALTER TABLE scc_tenant_memberships ENABLE ROW LEVEL SECURITY;
+ALTER TABLE scc_tenant_memberships FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS scc_memberships_scope_policy ON scc_tenant_memberships;
+CREATE POLICY scc_memberships_scope_policy ON scc_tenant_memberships
+  USING (tenant_id = current_setting('scc.tenant_id', true)
+     AND project_id = current_setting('scc.project_id', true))
+  WITH CHECK (tenant_id = current_setting('scc.tenant_id', true)
+     AND project_id = current_setting('scc.project_id', true));
+
+-- Security events are append-only, including for privileged application roles.
+CREATE OR REPLACE FUNCTION scc_reject_security_audit_mutation()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'security audit events are append-only';
+END;
+$$;
+DROP TRIGGER IF EXISTS scc_security_audit_append_only ON scc_security_audit_events;
+CREATE TRIGGER scc_security_audit_append_only
+  BEFORE UPDATE OR DELETE ON scc_security_audit_events
+  FOR EACH ROW EXECUTE FUNCTION scc_reject_security_audit_mutation();
+
+COMMIT;
+),
+  key_id TEXT NOT NULL,
   principal_id TEXT NOT NULL REFERENCES scc_human_users(principal_id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   consumed_at TIMESTAMPTZ NULL
