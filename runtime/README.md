@@ -158,3 +158,6 @@ Tests use an injected fake fetch implementation and cover host/method/header pin
 
 - scc-identity-subsystem.mjs composes all SCC-owned identity services, guards and handlers from injected infrastructure. Its preflight checks PostgreSQL, Redis, distinct allowlisted cryptographic keys, Argon2id, TOTP encryption and optional SMTP transport verification. It never starts a listener or reads .env files.
 - See Phase 7.14 for the startup and deployment contract.
+
+- scc-identity-stack.e2e.integration.test.mjs exercises the composed identity stack against disposable PostgreSQL/Redis with real Argon2id and otplib Node crypto: invitations, password setup/verification, sessions/CSRF, MFA enrollment/recovery, logout, password reset and scoped service credential rotation/revocation.
+- See Phase 7.15 for verified coverage and remaining production gates.
