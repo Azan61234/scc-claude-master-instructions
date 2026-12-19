@@ -48,6 +48,9 @@ test("Node adapter bridges JSON requests and streams Fetch responses", async () 
     });
     assert.equal(response.headers.get("cache-control"), "no-store");
     assert.equal(captured.headers.get("x-scc-trusted-client-ip"), "127.0.0.1");
+    assert.equal(captured.headers.has("host"), false);
+    assert.equal(captured.headers.has("connection"), false);
+    assert.equal(captured.headers.has("transfer-encoding"), false);
   });
 });
 
