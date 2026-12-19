@@ -9,6 +9,7 @@ import { createPostgresIdentityStore } from "../src/postgres-identity-store.mjs"
 import { createMfaService } from "../src/mfa-service.mjs";
 import { createTotpProvider } from "../src/totp-provider.mjs";
 import { createTotpSecretCipher } from "../src/totp-secret-cipher.mjs";
+import { createOpaqueToken } from "../src/opaque-token.mjs";
 
 const config = getIntegrationTestConfig();
 
@@ -35,6 +36,8 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
     await admin.query("GRANT USAGE ON SCHEMA public TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_projects, scc_tenant_memberships TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT ON scc_principals, scc_human_users TO scc_runtime_test");
+    await admin.query("GRANT UPDATE ON scc_human_users TO scc_runtime_test");
+    await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_email_verification_tokens, scc_password_reset_tokens TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_auth_sessions TO scc_runtime_test");
     await admin.query("GRANT SELECT ON scc_role_permissions, scc_tenants TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_mfa_factors, scc_mfa_recovery_codes TO scc_runtime_test");
@@ -105,6 +108,66 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
     const permissionId = "identity:read-" + suffix;
     await admin.query("INSERT INTO scc_permissions (permission_id) VALUES ($1)", [permissionId]);
     await admin.query("INSERT INTO scc_role_permissions (role_id, permission_id) VALUES ($1, $2)", [roleId, permissionId]);
+
+    // Verify email and password setup/reset tokens are single-use, expire,
+    // and revoke sessions atomically when a password changes.
+    const accountPrincipal = "account-human-" + suffix;
+    await identityStore.createHumanIdentity({
+      principalId: accountPrincipal,
+      email: "account-" + suffix + "@example.test",
+      passwordHash: null
+    });
+    const accountKeyring = {
+      async getKey(keyId) {
+        if (["verify-v1", "reset-v1", "setup-v1"].includes(keyId)) return Buffer.alloc(32, 11);
+        throw new Error("unknown account token key");
+      }
+    };
+    const verification = await createOpaqueToken({
+      keyId: "verify-v1", keyring: accountKeyring
+    });
+    assert.equal(await identityStore.createEmailVerificationToken({
+      tokenHash: verification.digest, keyId: verification.keyId,
+      principalId: accountPrincipal, expiresAt: new Date(Date.now() + 60_000)
+    }), true);
+    assert.equal(await identityStore.consumeEmailVerificationToken({
+      tokenHash: verification.digest, keyId: verification.keyId
+    }), true);
+    assert.equal(await identityStore.consumeEmailVerificationToken({
+      tokenHash: verification.digest, keyId: verification.keyId
+    }), false);
+
+    const setup = await createOpaqueToken({ keyId: "setup-v1", keyring: accountKeyring });
+    assert.equal(await identityStore.createPasswordSetupToken({
+      tokenHash: setup.digest, keyId: setup.keyId,
+      principalId: accountPrincipal, expiresAt: new Date(Date.now() + 60_000)
+    }), true);
+    const accountSessionHash = "d".repeat(64);
+    await identityStore.createSession({
+      sessionHash: accountSessionHash, keyId: "test-session-key-v1",
+      principalId: accountPrincipal, expiresAt: new Date(Date.now() + 60_000)
+    });
+    assert.equal(await identityStore.consumePasswordResetToken({
+      tokenHash: setup.digest, keyId: setup.keyId,
+      passwordHash: "$argon2id$integration-password-setup-hash"
+    }), true);
+    assert.equal(await identityStore.consumePasswordResetToken({
+      tokenHash: setup.digest, keyId: setup.keyId,
+      passwordHash: "$argon2id$integration-password-setup-hash"
+    }), false);
+    assert.equal(await identityStore.findActiveSession({
+      sessionHash: accountSessionHash, keyId: "test-session-key-v1"
+    }), null, "password setup must revoke existing sessions");
+
+    const reset = await createOpaqueToken({ keyId: "reset-v1", keyring: accountKeyring });
+    assert.equal(await identityStore.createPasswordResetToken({
+      tokenHash: reset.digest, keyId: reset.keyId,
+      principalId: accountPrincipal, expiresAt: new Date(Date.now() + 60_000)
+    }), true);
+    assert.equal(await identityStore.consumePasswordResetToken({
+      tokenHash: reset.digest, keyId: reset.keyId,
+      passwordHash: "$argon2id$integration-password-reset-hash"
+    }), true);
 
     const sessionHash = "b".repeat(64);
     const createdSession = await identityStore.createSession({
