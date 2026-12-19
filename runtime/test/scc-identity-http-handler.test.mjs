@@ -187,6 +187,7 @@ test("MFA enrollment requires password reauthentication and clears session after
   const beginCall = f.calls.find(x => x[0] === "beginMfa")[1];
   const confirmCall = f.calls.find(x => x[0] === "confirmMfa")[1];
   assert.equal(beginCall.authContext.subject, "human-1");
+  assert.equal(beginCall.authContext.sessionCredential, "scc1.session-v1.secret");
   assert.equal(beginCall.authContext.recentPasswordAuthentication, true);
   assert.equal(confirmCall.authContext.sessionId, "session-id-123");
   assert.equal(f.calls.filter(x => x[0] === "reauthenticate").length, 2);
