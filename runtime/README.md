@@ -147,3 +147,9 @@ Stripe API v1 stores the first response after endpoint execution begins, includi
 Stripe does not consume SCC fencing tokens. SCC still validates the active task lease and fencing token locally before beginning the operation, while Stripe's idempotency key is the provider-side duplicate barrier. This is not remote fencing and does not make all Stripe endpoints automatically safe: configure one fixed endpoint per adapter, validate its input schema, and use only the documented Stripe API v1 contract. The adapter is opt-in; no Stripe credentials or live API calls are included in CI.
 
 Tests use an injected fake fetch implementation and cover host/method/header pinning, nested form encoding, safe error handling, no internal retries, invalid inputs, wrapper policy propagation and PostgreSQL retention-expiry blocking. See [Phase 7 provider adapter design](../docs/PHASE_7_3_PROVIDER_IDEMPOTENCY.md).
+
+## SCC identity and transactional email
+
+- scc-transactional-mailer.mjs provides provider-neutral invitation, email-verification and password-reset templates through an injected sendMail transport. No SMTP provider or credentials are configured.
+- secret-provider.mjs and scc-secret-keyring.mjs provide an allowlisted, fail-closed key-management boundary for opaque credentials and encryption keys.
+- See Phase 7.12 for deployment requirements, including SPF/DKIM/DMARC, bounce handling, delivery monitoring and avoiding authentication-link tracking.
