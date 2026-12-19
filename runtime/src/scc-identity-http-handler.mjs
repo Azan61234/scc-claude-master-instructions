@@ -64,6 +64,17 @@ function sessionCredential(request) {
   return values[0];
 }
 
+function trustedMfaContext(identity) {
+  if (!identity || typeof identity.subject !== "string" ||
+      typeof identity.sessionId !== "string" || !identity.sessionId) return null;
+  return Object.freeze({
+    type: "scc_authenticated_session",
+    subject: identity.subject,
+    sessionId: identity.sessionId,
+    recentPasswordAuthentication: true
+  });
+}
+
 function withSessionCookie(result) {
   if (!result || result.status !== "authenticated" ||
       typeof result.cookie !== "string" || !result.cookie.startsWith("__Host-scc_session=")) {
@@ -213,22 +224,30 @@ export function createSccIdentityHttpHandler({
         principalId: identity.subject, password: body.password, clientIp: ip
       });
       if (!reauthenticated) return json({ error: "reauthentication_required" }, 401);
+      const authContext = trustedMfaContext(identity);
+      if (!authContext) return json({ error: "unauthenticated" }, 401);
       const enrollment = await mfaService.beginTotpEnrollment({
-        principalId: identity.subject, email: reauthenticated.email
+        principalId: identity.subject, email: reauthenticated.email, authContext
       });
       if (!enrollment) return json({ error: "mfa_enrollment_unavailable" }, 429);
       return json({ factorId: enrollment.factorId, uri: enrollment.uri });
     }
 
     if (pathname === "/auth/mfa/enroll/confirm") {
-      if (typeof body.factorId !== "string" || typeof body.token !== "string") {
+      if (typeof body.factorId !== "string" || typeof body.token !== "string" || typeof body.password !== "string") {
         return json({ error: "invalid_request" }, 400);
       }
       const identity = await authenticate(request);
       if (!identity) return json({ error: "unauthenticated" }, 401);
       if (!await requireCsrf(request, identity)) return json({ error: "csrf_denied" }, 403);
+      const reauthenticated = await humanAuthService.reauthenticate({
+        principalId: identity.subject, password: body.password, clientIp: ip
+      });
+      if (!reauthenticated) return json({ error: "reauthentication_required" }, 401);
+      const authContext = trustedMfaContext(identity);
+      if (!authContext) return json({ error: "unauthenticated" }, 401);
       const confirmed = await mfaService.confirmTotpEnrollment({
-        principalId: identity.subject, factorId: body.factorId, token: body.token
+        principalId: identity.subject, factorId: body.factorId, token: body.token, authContext
       });
       if (!confirmed) return json({ enabled: false }, 400);
       return json({ enabled: true, reauthenticationRequired: true }, 200, {
@@ -248,8 +267,10 @@ export function createSccIdentityHttpHandler({
         principalId: identity.subject, password: body.password, clientIp: ip
       });
       if (!reauthenticated) return json({ error: "reauthentication_required" }, 401);
+      const authContext = trustedMfaContext(identity);
+      if (!authContext) return json({ error: "unauthenticated" }, 401);
       const codes = await mfaService.generateRecoveryCodes({
-        principalId: identity.subject, factorId: body.factorId, count: body.count ?? 10
+        principalId: identity.subject, factorId: body.factorId, count: body.count ?? 10, authContext
       });
       if (!codes) return json({ error: "recovery_codes_unavailable" }, 429);
       return json({ codes }, 200);
@@ -266,8 +287,10 @@ export function createSccIdentityHttpHandler({
         principalId: identity.subject, password: body.password, clientIp: ip
       });
       if (!reauthenticated) return json({ error: "reauthentication_required" }, 401);
+      const authContext = trustedMfaContext(identity);
+      if (!authContext) return json({ error: "unauthenticated" }, 401);
       const disabled = await mfaService.disableTotpFactor({
-        principalId: identity.subject, factorId: body.factorId
+        principalId: identity.subject, factorId: body.factorId, authContext
       });
       if (!disabled) return json({ error: "mfa_policy_required_or_factor_unavailable" }, 409);
       return json({ disabled: true }, 200, {
