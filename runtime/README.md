@@ -65,7 +65,8 @@ const passwordHasher = createArgon2PasswordHasher({ argon2 });
 - `createSccSecretKeyring` adapts the existing allowlisted `createSecretProvider` interface. Map stable key IDs to distinct uppercase secret names and provide canonical base64url-encoded random key material (32-64 bytes).
 - Key material is cached in process and returned as copies. Key rotation uses a new key ID and secret name; retain old versions until sessions/tokens/factors using them have expired or been re-encrypted.
 - `createTotpSecretCipher` uses Node AES-256-GCM and binds encrypted TOTP seed data to the principal and factor IDs. Only ciphertext and key ID belong in PostgreSQL.
-- TOTP generation/verification, enrollment, recovery-code consumption and production key-manager configuration are still separate work; do not treat encryption alone as working MFA.
+- `createTotpProvider` wraps pinned `otplib@13.6.0` and the Node crypto plugin; `createMfaService` implements enrollment, replay-safe verification, single-use recovery codes and atomic factor disable/session revocation.
+- Recent-password reauthentication, distributed attempt throttling, mandatory privileged-user MFA policy and HTTP route integration remain required before production.
 
 ## Production approvals
 
