@@ -122,3 +122,4 @@
 ## Prioritisation rule
 
 Prioritise by user value, risk reduction, reuse, evidence strength and implementation cost. Do not build a dashboard, vector database, agent swarm or 1,000-role catalogue before workflows and evaluations prove their value.
+- [x] Add an explicit SCC identity migration runner with advisory locking, per-version SHA-256 ledger checks, atomic migration transactions, checksum-drift rejection and rollback tests; use it in PostgreSQL and full-stack E2E integration setup.
