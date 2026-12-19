@@ -269,7 +269,7 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
       now: () => mfaNow
     });
     const enrollment = await mfaService.beginTotpEnrollment({
-      principalId: repositoryPrincipal,
+      principalId: repositoryPrincipal, authContext: { subject: repositoryPrincipal, recent: true },
       email: "repository-" + suffix + "@example.test"
     });
     const provisionedSecret = new URL(enrollment.uri).searchParams.get("secret");
@@ -277,39 +277,39 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
       secret: provisionedSecret, epoch: Math.floor(mfaNow / 1000)
     });
     assert.equal(await mfaService.confirmTotpEnrollment({
-      principalId: repositoryPrincipal, factorId: enrollment.factorId, token: firstCode
+      principalId: repositoryPrincipal, authContext: { subject: repositoryPrincipal, recent: true }, factorId: enrollment.factorId, token: firstCode
     }), true);
     mfaNow += 30_000;
     const secondCode = await totpProvider.generateCode({
       secret: provisionedSecret, epoch: Math.floor(mfaNow / 1000)
     });
     assert.equal(await mfaService.verifyTotp({
-      principalId: repositoryPrincipal, factorId: enrollment.factorId, token: secondCode
+      principalId: repositoryPrincipal, authContext: { subject: repositoryPrincipal, recent: true }, factorId: enrollment.factorId, token: secondCode
     }), true);
     assert.equal(await mfaService.verifyTotp({
-      principalId: repositoryPrincipal, factorId: enrollment.factorId, token: secondCode
+      principalId: repositoryPrincipal, authContext: { subject: repositoryPrincipal, recent: true }, factorId: enrollment.factorId, token: secondCode
     }), false, "a TOTP step may only be consumed once");
     const recovery = await mfaService.generateRecoveryCodes({
-      principalId: repositoryPrincipal, factorId: enrollment.factorId, count: 8
+      principalId: repositoryPrincipal, authContext: { subject: repositoryPrincipal, recent: true }, factorId: enrollment.factorId, count: 8
     });
     assert.equal(recovery.length, 8);
     assert.equal(await mfaService.consumeRecoveryCode({
-      principalId: repositoryPrincipal, code: recovery[0]
+      principalId: repositoryPrincipal, authContext: { subject: repositoryPrincipal, recent: true }, code: recovery[0]
     }), true);
     assert.equal(await mfaService.consumeRecoveryCode({
-      principalId: repositoryPrincipal, code: recovery[0]
+      principalId: repositoryPrincipal, authContext: { subject: repositoryPrincipal, recent: true }, code: recovery[0]
     }), false);
     assert.equal(await mfaService.disableTotpFactor({
-      principalId: repositoryPrincipal, factorId: enrollment.factorId
+      principalId: repositoryPrincipal, authContext: { subject: repositoryPrincipal, recent: true }, factorId: enrollment.factorId
     }), true);
     assert.equal(await identityStore.findActiveSession({
       sessionHash: mfaSessionHash, keyId: "test-session-key-v1"
     }), null, "disabling MFA must revoke all existing sessions atomically");
     assert.equal(await mfaService.verifyTotp({
-      principalId: repositoryPrincipal, factorId: enrollment.factorId, token: secondCode
+      principalId: repositoryPrincipal, authContext: { subject: repositoryPrincipal, recent: true }, factorId: enrollment.factorId, token: secondCode
     }), false);
     assert.equal(await mfaService.consumeRecoveryCode({
-      principalId: repositoryPrincipal, code: recovery[1]
+      principalId: repositoryPrincipal, authContext: { subject: repositoryPrincipal, recent: true }, code: recovery[1]
     }), false, "disabling MFA revokes remaining recovery codes");
 
     await assert.rejects(
