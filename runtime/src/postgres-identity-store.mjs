@@ -319,14 +319,25 @@ export function createPostgresIdentityStore({ pool } = {}) {
       const principal = requiredText(principalId, "principalId", 128);
       const factor = requiredText(factorId, "factorId", 128);
       const at = validDate(disabledAt, "disabledAt");
-      const result = await pool.query(
-        `UPDATE scc_mfa_factors SET disabled_at = $3
-          WHERE principal_id = $1 AND factor_id = $2
-            AND factor_type = 'totp' AND disabled_at IS NULL
-          RETURNING factor_id`,
-        [principal, factor, at]
-      );
-      return result.rowCount === 1;
+      return transaction(pool, async client => {
+        const result = await client.query(
+          `UPDATE scc_mfa_factors SET disabled_at = $3
+            WHERE principal_id = $1 AND factor_id = $2
+              AND factor_type = 'totp' AND disabled_at IS NULL
+            RETURNING factor_id`,
+          [principal, factor, at]
+        );
+        if (result.rowCount !== 1) return false;
+        await client.query(
+          "UPDATE scc_mfa_recovery_codes SET consumed_at = $2 WHERE principal_id = $1 AND consumed_at IS NULL",
+          [principal, at]
+        );
+        await client.query(
+          "UPDATE scc_auth_sessions SET revoked_at = $2 WHERE principal_id = $1 AND revoked_at IS NULL",
+          [principal, at]
+        );
+        return true;
+      });
     },
 
     async replaceRecoveryCodes({ principalId, codes } = {}) {
