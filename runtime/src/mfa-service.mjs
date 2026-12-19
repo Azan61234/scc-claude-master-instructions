@@ -10,8 +10,9 @@ function textId(value, name, max = 128) {
 
 /**
  * SCC-owned TOTP enrollment and second-factor verification.
- * The caller must perform authorization and recent-password reauthentication
- * before beginning enrollment, replacing recovery codes or disabling a factor.
+ * Every operation is gated by trusted-context authorization. Enrollment,
+ * recovery-code issuance and factor disable also require recent reauthentication.
+ * The composition root must derive authContext from the verified server session.
  */
 export function createMfaService({
   store,
