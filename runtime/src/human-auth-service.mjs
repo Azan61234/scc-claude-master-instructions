@@ -61,7 +61,7 @@ export function createHumanAuthService({
     "createHumanIdentity", "findHumanByEmail",
     "createEmailVerificationToken", "consumeEmailVerificationToken",
     "createPasswordResetToken", "createPasswordSetupToken",
-    "consumePasswordResetToken", "createAuthChallenge",
+    "findActivePasswordResetToken", "consumePasswordResetToken", "createAuthChallenge",
     "findActiveAuthChallenge", "consumeAuthChallenge"
   ];
   if (!store || requiredStoreMethods.some(name => typeof store[name] !== "function")) {
@@ -155,10 +155,15 @@ export function createHumanAuthService({
     return safeCookie(session) ?? Object.freeze({ status: "invalid_credentials" });
   }
 
-  async function completePasswordToken(token, newPassword, allowedKeyIds) {
+  async function completePasswordToken(token, newPassword, clientIp, allowedKeyIds) {
+    if (!await withinLimit("password-complete", String(token ?? ""), clientIp, 5, 10, 15 * 60 * 1000)) return false;
     const password = validPassword(newPassword);
     const derived = await deriveOpaqueTokenDigest({ token, keyring: tokenKeyring }).catch(() => null);
     if (!derived || !allowedKeyIds.includes(derived.keyId)) return false;
+    const active = await store.findActivePasswordResetToken({
+      tokenHash: derived.digest, keyId: derived.keyId, now: new Date(now())
+    });
+    if (!active) return false;
     const encoded = await passwordHasher.hash(password);
     return store.consumePasswordResetToken({
       tokenHash: derived.digest,
@@ -232,7 +237,8 @@ export function createHumanAuthService({
       return Object.freeze({ status: "accepted" });
     },
 
-    async verifyEmail({ token } = {}) {
+    async verifyEmail({ token, clientIp } = {}) {
+      if (!await withinLimit("email-verify", String(token ?? ""), clientIp, 10, 20, 15 * 60 * 1000)) return false;
       const derived = await deriveOpaqueTokenDigest({ token, keyring: tokenKeyring }).catch(() => null);
       if (!derived || derived.keyId !== keyIds.email) return false;
       return store.consumeEmailVerificationToken({
@@ -266,12 +272,12 @@ export function createHumanAuthService({
       return Object.freeze({ status: "accepted" });
     },
 
-    async completePasswordSetup({ token, newPassword } = {}) {
-      return completePasswordToken(token, newPassword, [keyIds.setup]);
+    async completePasswordSetup({ token, newPassword, clientIp } = {}) {
+      return completePasswordToken(token, newPassword, clientIp, [keyIds.setup]);
     },
 
-    async completePasswordReset({ token, newPassword } = {}) {
-      return completePasswordToken(token, newPassword, [keyIds.reset]);
+    async completePasswordReset({ token, newPassword, clientIp } = {}) {
+      return completePasswordToken(token, newPassword, clientIp, [keyIds.reset]);
     },
 
     async login({ email, password, clientIp } = {}) {
