@@ -293,6 +293,16 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
     assert.equal((await identityStore.findHumanByPrincipalId({
       principalId: invitedHumanId
     })).email, invitedHuman.email);
+    const resentHuman = await identityStore.createInvitedHuman({
+      principalId: "invited-human-retry-" + suffix,
+      email: invitedHuman.email,
+      tenantId: tenantA, projectId: projectA, roleId,
+      createdBy: repositoryPrincipal
+    });
+    assert.equal(resentHuman.principalId, invitedHumanId);
+    assert.equal(resentHuman.reused, true);
+    assert.equal(resentHuman.emailVerified, false);
+
     assert.equal(await identityStore.createInvitedHuman({
       principalId: "unauthorized-invite-" + suffix,
       email: "unauthorized-" + suffix + "@example.test",
