@@ -2,6 +2,11 @@ import { isIP } from "node:net";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
+const HOP_BY_HOP_HEADERS = new Set([
+  "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+  "te", "trailer", "transfer-encoding", "upgrade", "proxy-connection", "host"
+]);
+
 function validPublicOrigin(value) {
   let parsed;
   try { parsed = new URL(value); } catch { throw new TypeError("publicOrigin must be an absolute origin"); }
@@ -52,7 +57,9 @@ export function createSccNodeHttpAdapter({
 
       const headers = new Headers();
       for (const [name, raw] of Object.entries(incoming.headers ?? {})) {
-        if (name.toLowerCase() === "x-scc-trusted-client-ip" || raw === undefined) continue;
+        const normalizedName = name.toLowerCase();
+        if (normalizedName === "x-scc-trusted-client-ip" ||
+            HOP_BY_HOP_HEADERS.has(normalizedName) || raw === undefined) continue;
         if (Array.isArray(raw)) {
           for (const value of raw) headers.append(name, value);
         } else {
