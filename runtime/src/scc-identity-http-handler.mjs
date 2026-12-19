@@ -179,6 +179,9 @@ export function createSccIdentityHttpHandler({
     }
 
     if (pathname === "/auth/invitations") {
+      if (![body.email, body.tenantId, body.projectId, body.roleId].every(value => typeof value === "string")) {
+        return json({ error: "invalid_request" }, 400);
+      }
       const identity = await authenticate(request);
       if (!identity) return json({ error: "unauthenticated" }, 401);
       if (!await requireCsrf(request, identity)) return json({ error: "csrf_denied" }, 403);
@@ -202,6 +205,7 @@ export function createSccIdentityHttpHandler({
     }
 
     if (pathname === "/auth/mfa/enroll/begin") {
+      if (typeof body.password !== "string") return json({ error: "invalid_request" }, 400);
       const identity = await authenticate(request);
       if (!identity) return json({ error: "unauthenticated" }, 401);
       if (!await requireCsrf(request, identity)) return json({ error: "csrf_denied" }, 403);
@@ -217,6 +221,9 @@ export function createSccIdentityHttpHandler({
     }
 
     if (pathname === "/auth/mfa/enroll/confirm") {
+      if (typeof body.factorId !== "string" || typeof body.token !== "string") {
+        return json({ error: "invalid_request" }, 400);
+      }
       const identity = await authenticate(request);
       if (!identity) return json({ error: "unauthenticated" }, 401);
       if (!await requireCsrf(request, identity)) return json({ error: "csrf_denied" }, 403);
@@ -230,6 +237,10 @@ export function createSccIdentityHttpHandler({
     }
 
     if (pathname === "/auth/mfa/recovery-codes") {
+      if (typeof body.password !== "string" || typeof body.factorId !== "string" ||
+          (body.count !== undefined && (!Number.isInteger(body.count) || body.count < 8 || body.count > 20))) {
+        return json({ error: "invalid_request" }, 400);
+      }
       const identity = await authenticate(request);
       if (!identity) return json({ error: "unauthenticated" }, 401);
       if (!await requireCsrf(request, identity)) return json({ error: "csrf_denied" }, 403);
@@ -245,6 +256,9 @@ export function createSccIdentityHttpHandler({
     }
 
     if (pathname === "/auth/mfa/disable") {
+      if (typeof body.password !== "string" || typeof body.factorId !== "string") {
+        return json({ error: "invalid_request" }, 400);
+      }
       const identity = await authenticate(request);
       if (!identity) return json({ error: "unauthenticated" }, 401);
       if (!await requireCsrf(request, identity)) return json({ error: "csrf_denied" }, 403);
@@ -262,6 +276,10 @@ export function createSccIdentityHttpHandler({
     }
 
     if (pathname === "/auth/mfa/policy") {
+      if (typeof body.principalId !== "string" || typeof body.required !== "boolean" ||
+          typeof body.tenantId !== "string" || typeof body.projectId !== "string") {
+        return json({ error: "invalid_request" }, 400);
+      }
       const identity = await authenticate(request);
       if (!identity) return json({ error: "unauthenticated" }, 401);
       if (!await requireCsrf(request, identity)) return json({ error: "csrf_denied" }, 403);
@@ -290,6 +308,9 @@ export function createSccIdentityHttpHandler({
     }
 
     if (pathname === "/auth/password/reset/complete") {
+      if (typeof body.token !== "string" || typeof body.newPassword !== "string") {
+        return json({ error: "invalid_request" }, 400);
+      }
       const updated = await humanAuthService.completePasswordReset({
         token: body.token, newPassword: body.newPassword, clientIp: ip
       });
@@ -297,6 +318,9 @@ export function createSccIdentityHttpHandler({
     }
 
     if (pathname === "/auth/password/setup") {
+      if (typeof body.token !== "string" || typeof body.newPassword !== "string") {
+        return json({ error: "invalid_request" }, 400);
+      }
       const updated = await humanAuthService.completePasswordSetup({
         token: body.token, newPassword: body.newPassword, clientIp: ip
       });
@@ -304,11 +328,13 @@ export function createSccIdentityHttpHandler({
     }
 
     if (pathname === "/auth/email/verify") {
+      if (typeof body.token !== "string") return json({ error: "invalid_request" }, 400);
       const verified = await humanAuthService.verifyEmail({ token: body.token, clientIp: ip });
       return json({ verified: verified === true }, verified ? 200 : 400);
     }
 
     if (pathname === "/auth/email/verification/resend") {
+      if (typeof body.email !== "string") return json({ status: "accepted" }, 202);
       await humanAuthService.resendEmailVerification({ email: body.email, clientIp: ip });
       return json({ status: "accepted" }, 202);
     }
@@ -334,7 +360,10 @@ export function createSccIdentityHttpHandler({
     }
 
     return json({ error: "not_found" }, 404);
-    } catch {
+    } catch (error) {
+      if (error instanceof TypeError || error instanceof RangeError) {
+        return json({ error: "invalid_request" }, 400);
+      }
       return json({ error: "internal_error" }, 500);
     }
   };
