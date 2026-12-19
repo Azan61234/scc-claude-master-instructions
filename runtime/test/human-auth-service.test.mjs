@@ -115,7 +115,7 @@ function fixture({ denyRateLimit = false, rateLimitUnavailable = false } = {}) {
       return { allowed: !denyRateLimit };
     }
   };
-  let failInvitationOnce = false;
+  
   const mailer = {
     async sendInvitation(input) {
       if (failInvitationOnce) { failInvitationOnce = false; throw new Error("mail unavailable"); }
