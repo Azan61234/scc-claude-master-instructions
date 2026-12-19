@@ -20,6 +20,8 @@ export function createMfaService({
   recoveryKeyring,
   recoveryKeyId,
   rateLimiter,
+  authorize,
+  requireRecentAuthentication,
   issuer = "Sapphire Consulting Corporation",
   now = Date.now,
   randomBytesImpl
@@ -46,9 +48,26 @@ export function createMfaService({
   if (!rateLimiter || typeof rateLimiter.consume !== "function") {
     throw new TypeError("a distributed rateLimiter.consume interface is required");
   }
+  if (typeof authorize !== "function") {
+    throw new TypeError("an authorization callback is required for every MFA operation");
+  }
+  if (typeof requireRecentAuthentication !== "function") {
+    throw new TypeError("a recent-authentication callback is required for MFA security changes");
+  }
   const recoveryVersion = textId(recoveryKeyId, "recoveryKeyId", 64);
   const serviceIssuer = textId(issuer, "issuer", 128);
   if (typeof now !== "function") throw new TypeError("now must be a function");
+
+  async function authorized(principalId, action, authContext, requireRecent = false) {
+    if (!authContext || typeof authContext !== "object" || Array.isArray(authContext)) return false;
+    try {
+      if (await authorize({ principalId, action, authContext }) !== true) return false;
+      if (requireRecent && await requireRecentAuthentication({ principalId, action, authContext }) !== true) return false;
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   async function allowed(action, principalId, factorId, limit, windowMs) {
     try {
@@ -61,9 +80,10 @@ export function createMfaService({
   }
 
   return Object.freeze({
-    async beginTotpEnrollment({ principalId, email } = {}) {
+    async beginTotpEnrollment({ principalId, email, authContext } = {}) {
       const principal = textId(principalId, "principalId");
       const label = textId(email, "email", 320);
+      if (!await authorized(principal, "mfa:enroll", authContext, true)) return null;
       if (!await allowed("enroll", principal, null, 3, 60 * 60 * 1000)) return null;
       const factorId = randomUUID();
       const secret = totp.generateSecret();
@@ -79,9 +99,10 @@ export function createMfaService({
       return Object.freeze({ factorId, uri });
     },
 
-    async confirmTotpEnrollment({ principalId, factorId, token } = {}) {
+    async confirmTotpEnrollment({ principalId, factorId, token, authContext } = {}) {
       const principal = textId(principalId, "principalId");
       const factor = textId(factorId, "factorId");
+      if (!await authorized(principal, "mfa:enroll", authContext, true)) return false;
       if (!await allowed("confirm", principal, factor, 5, 5 * 60 * 1000)) return false;
       const record = await store.findTotpFactor({ principalId: principal, factorId: factor });
       if (!record || record.verifiedAt) return false;
@@ -108,9 +129,10 @@ export function createMfaService({
       });
     },
 
-    async verifyTotp({ principalId, factorId, token } = {}) {
+    async verifyTotp({ principalId, factorId, token, authContext } = {}) {
       const principal = textId(principalId, "principalId");
       const factor = textId(factorId, "factorId");
+      if (!await authorized(principal, "mfa:verify", authContext)) return false;
       if (!await allowed("verify", principal, factor, 5, 5 * 60 * 1000)) return false;
       const record = await store.findTotpFactor({ principalId: principal, factorId: factor });
       if (!record || !record.verifiedAt) return false;
@@ -136,12 +158,13 @@ export function createMfaService({
       });
     },
 
-    async generateRecoveryCodes({ principalId, factorId, count = 10 } = {}) {
+    async generateRecoveryCodes({ principalId, factorId, count = 10, authContext } = {}) {
       const principal = textId(principalId, "principalId");
       if (!Number.isInteger(count) || count < 8 || count > 20) {
         throw new RangeError("recovery code count must be between 8 and 20");
       }
       const factor = textId(factorId, "factorId");
+      if (!await authorized(principal, "mfa:recovery:issue", authContext, true)) return null;
       if (!await allowed("recovery-issue", principal, factor, 3, 60 * 60 * 1000)) return null;
       const records = await store.findTotpFactor({ principalId: principal, factorId: factor });
       if (!records || !records.verifiedAt) return null;
@@ -160,8 +183,9 @@ export function createMfaService({
       return Object.freeze(issued.map(item => item.token));
     },
 
-    async consumeRecoveryCode({ principalId, code } = {}) {
+    async consumeRecoveryCode({ principalId, code, authContext } = {}) {
       const principal = textId(principalId, "principalId");
+      if (!await authorized(principal, "mfa:recovery:use", authContext)) return false;
       if (!await allowed("recovery-use", principal, null, 5, 5 * 60 * 1000)) return false;
       const derived = await deriveOpaqueTokenDigest({ token: code, keyring: recoveryKeyring }).catch(() => null);
       if (!derived) return false;
@@ -173,9 +197,10 @@ export function createMfaService({
       });
     },
 
-    async disableTotpFactor({ principalId, factorId } = {}) {
+    async disableTotpFactor({ principalId, factorId, authContext } = {}) {
       const principal = textId(principalId, "principalId");
       const factor = textId(factorId, "factorId");
+      if (!await authorized(principal, "mfa:disable", authContext, true)) return false;
       if (!await allowed("disable", principal, factor, 3, 60 * 60 * 1000)) return false;
       return store.disableTotpFactor({
         principalId: principal,
