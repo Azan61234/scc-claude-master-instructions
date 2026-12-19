@@ -152,3 +152,6 @@ Tests use an injected fake fetch implementation and cover host/method/header pin
 - scc-transactional-mailer.mjs provides provider-neutral invitation, email-verification and password-reset templates through an injected sendMail transport. No SMTP provider or credentials are configured.
 - secret-provider.mjs and scc-secret-keyring.mjs provide an allowlisted, fail-closed key-management boundary for opaque credentials and encryption keys.
 - See Phase 7.12 for deployment requirements, including SPF/DKIM/DMARC, bounce handling, delivery monitoring and avoiding authentication-link tracking.
+
+- scc-node-http-adapter.mjs bridges the Fetch-compatible auth handler into an existing Node http.Server, strips hop-by-hop/Host headers, and injects only a proxy-validated client IP. It does not start a server or configure TLS.
+- See Phase 7.13 for the trusted proxy and mounting contract.
