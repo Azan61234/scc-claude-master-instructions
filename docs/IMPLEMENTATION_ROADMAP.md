@@ -122,3 +122,4 @@
 ## Prioritisation rule
 
 Prioritise by user value, risk reduction, reuse, evidence strength and implementation cost. Do not build a dashboard, vector database, agent swarm or 1,000-role catalogue before workflows and evaluations prove their value.
+- [x] Make pending project invitations safely retryable: reuse only the matching active project membership, rotate one-time tokens, skip redundant email verification, and audit resends.
