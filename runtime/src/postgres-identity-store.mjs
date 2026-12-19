@@ -496,16 +496,23 @@ export function createPostgresIdentityStore({ pool } = {}) {
       const factor = requiredText(factorId, "factorId", 128);
       if (!Number.isSafeInteger(timeStep) || timeStep < 0) throw new TypeError("timeStep must be a non-negative safe integer");
       const at = validDate(verifiedAt, "verifiedAt");
-      const result = await pool.query(
-        `UPDATE scc_mfa_factors SET verified_at = $4, last_totp_step = $3
-          WHERE principal_id = $1 AND factor_id = $2
-            AND factor_type = 'totp' AND disabled_at IS NULL
-            AND verified_at IS NULL
-            AND (last_totp_step IS NULL OR last_totp_step < $3)
-          RETURNING factor_id`,
-        [principal, factor, timeStep, at]
-      );
-      return result.rowCount === 1;
+      return transaction(pool, async client => {
+        const result = await client.query(
+          `UPDATE scc_mfa_factors SET verified_at = $4, last_totp_step = $3
+            WHERE principal_id = $1 AND factor_id = $2
+              AND factor_type = 'totp' AND disabled_at IS NULL
+              AND verified_at IS NULL
+              AND (last_totp_step IS NULL OR last_totp_step < $3)
+            RETURNING factor_id`,
+          [principal, factor, timeStep, at]
+        );
+        if (result.rowCount !== 1) return false;
+        await client.query(
+          "UPDATE scc_human_users SET mfa_required = TRUE WHERE principal_id = $1",
+          [principal]
+        );
+        return true;
+      });
     },
 
     async consumeTotpStep({ principalId, factorId, timeStep } = {}) {
