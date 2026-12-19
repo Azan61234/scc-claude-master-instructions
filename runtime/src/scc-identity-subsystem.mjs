@@ -101,6 +101,9 @@ export function createSccIdentitySubsystem({
   if (!Array.isArray(allowedOrigins) || allowedOrigins.length < 1) {
     throw new TypeError("allowedOrigins must contain the SCC browser origins");
   }
+  if (typeof publicOrigin !== "string" || !allowedOrigins.includes(publicOrigin)) {
+    throw new TypeError("publicOrigin must be included in the exact allowedOrigins list");
+  }
 
   const keyring = createSccSecretKeyring({ secretProvider, keyMap });
   const store = createPostgresIdentityStore({ pool });
