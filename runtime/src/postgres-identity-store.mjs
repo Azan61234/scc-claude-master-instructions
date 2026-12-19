@@ -702,7 +702,9 @@ export function createPostgresIdentityStore({ pool } = {}) {
       const normalizedScopes = scopes.map((scope, index) => {
         const value = requiredText(scope, "scopes[" + index + "]", 128);
         if (!/^[a-z][a-z0-9:_-]{0,127}$/.test(value) ||
-            value === "identity:manage" || value.startsWith("admin:")) {
+            value === "identity:manage" || value === "identity:invite" ||
+            value === "identity:mfa:manage" || value === "identity:service:manage" ||
+            value.startsWith("admin:")) {
           throw new TypeError("invalid or prohibited service scope: " + value);
         }
         return value;
