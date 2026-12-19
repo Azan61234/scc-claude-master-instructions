@@ -135,6 +135,7 @@ export function createSccIdentityHttpHandler({
 
   return async function handleSccIdentityRequest(request) {
     if (!(request instanceof Request)) return json({ error: "invalid_request" }, 400);
+    try {
     const method = request.method.toUpperCase();
     const pathname = new URL(request.url).pathname;
 
@@ -217,5 +218,8 @@ export function createSccIdentityHttpHandler({
     }
 
     return json({ error: "not_found" }, 404);
+    } catch {
+      return json({ error: "internal_error" }, 500);
+    }
   };
 }
