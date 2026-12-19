@@ -94,7 +94,8 @@
 - [x] Durable approval request/decision/consumption lifecycle with separation of duties, exact payload binding, one-time use, tenant RLS and append-only audit.
 - [x] Unified write dispatch binds durable approval to the active fenced task and side-effect ledger; raw write adapters are hidden from public registry lookup and denied pre-execution claims are safely released.
 - [x] Reusable authenticated identity boundary with opaque session contexts, per-decision session revalidation, live tenant/project membership and permission checks, and fail-closed approval-store adapter.
-- [ ] Implement SCC-owned human authentication, secure sessions, MFA, service identities and authoritative PostgreSQL membership per [ADR-0002](ADR-0002-SCC-OWNED-IDENTITY.md); verify revocation, tenant isolation and recovery end to end.
+- [x] Add SCC-owned identity schema foundation: principals, human users, tenants/projects, roles/permissions, memberships, session/token verifiers, encrypted MFA-factor metadata, service credentials, append-only security audit and forced tenant/project RLS; add PostgreSQL integration coverage. See [Phase 7.7](PHASE_7_7_SCC_IDENTITY_DATA_FOUNDATION.md).
+- [ ] Implement Argon2id-backed human authentication, email verification/reset delivery, secure cookie sessions/CSRF, TOTP enrollment and recovery, service-credential lifecycle, live membership resolver and end-to-end revocation/recovery tests.
 - [ ] Add approval UX, notifications, escalation and reviewed break-glass policy.
 - [ ] External-service adapters and downstream business-contract tests for each production write workflow.
 - [ ] Production secret-manager integration, credential rotation and least-privilege review.
