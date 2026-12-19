@@ -19,6 +19,7 @@ export function createMfaService({
   secretCipher,
   recoveryKeyring,
   recoveryKeyId,
+  rateLimiter,
   issuer = "Sapphire Consulting Corporation",
   now = Date.now,
   randomBytesImpl
@@ -42,14 +43,28 @@ export function createMfaService({
   if (!recoveryKeyring || typeof recoveryKeyring.getKey !== "function") {
     throw new TypeError("recoveryKeyring.getKey is required");
   }
+  if (!rateLimiter || typeof rateLimiter.consume !== "function") {
+    throw new TypeError("a distributed rateLimiter.consume interface is required");
+  }
   const recoveryVersion = textId(recoveryKeyId, "recoveryKeyId", 64);
   const serviceIssuer = textId(issuer, "issuer", 128);
   if (typeof now !== "function") throw new TypeError("now must be a function");
+
+  async function allowed(action, principalId, factorId, limit, windowMs) {
+    try {
+      const key = ["mfa", action, principalId, factorId || "none"].join(":");
+      const result = await rateLimiter.consume(key, { limit, windowMs });
+      return result?.allowed === true;
+    } catch {
+      return false;
+    }
+  }
 
   return Object.freeze({
     async beginTotpEnrollment({ principalId, email } = {}) {
       const principal = textId(principalId, "principalId");
       const label = textId(email, "email", 320);
+      if (!await allowed("enroll", principal, null, 3, 60 * 60 * 1000)) return null;
       const factorId = randomUUID();
       const secret = totp.generateSecret();
       const uri = totp.generateUri({ issuer: serviceIssuer, label, secret });
@@ -67,6 +82,7 @@ export function createMfaService({
     async confirmTotpEnrollment({ principalId, factorId, token } = {}) {
       const principal = textId(principalId, "principalId");
       const factor = textId(factorId, "factorId");
+      if (!await allowed("confirm", principal, factor, 5, 5 * 60 * 1000)) return false;
       const record = await store.findTotpFactor({ principalId: principal, factorId: factor });
       if (!record || record.verifiedAt) return false;
       const secret = await secretCipher.decrypt({
@@ -95,6 +111,7 @@ export function createMfaService({
     async verifyTotp({ principalId, factorId, token } = {}) {
       const principal = textId(principalId, "principalId");
       const factor = textId(factorId, "factorId");
+      if (!await allowed("verify", principal, factor, 5, 5 * 60 * 1000)) return false;
       const record = await store.findTotpFactor({ principalId: principal, factorId: factor });
       if (!record || !record.verifiedAt) return false;
       const secret = await secretCipher.decrypt({
@@ -125,6 +142,7 @@ export function createMfaService({
         throw new RangeError("recovery code count must be between 8 and 20");
       }
       const factor = textId(factorId, "factorId");
+      if (!await allowed("recovery-issue", principal, factor, 3, 60 * 60 * 1000)) return null;
       const records = await store.findTotpFactor({ principalId: principal, factorId: factor });
       if (!records || !records.verifiedAt) return null;
       const issued = await Promise.all(Array.from({ length: count }, () =>
@@ -144,6 +162,7 @@ export function createMfaService({
 
     async consumeRecoveryCode({ principalId, code } = {}) {
       const principal = textId(principalId, "principalId");
+      if (!await allowed("recovery-use", principal, null, 5, 5 * 60 * 1000)) return false;
       const derived = await deriveOpaqueTokenDigest({ token: code, keyring: recoveryKeyring }).catch(() => null);
       if (!derived) return false;
       return store.consumeRecoveryCode({
@@ -157,6 +176,7 @@ export function createMfaService({
     async disableTotpFactor({ principalId, factorId } = {}) {
       const principal = textId(principalId, "principalId");
       const factor = textId(factorId, "factorId");
+      if (!await allowed("disable", principal, factor, 3, 60 * 60 * 1000)) return false;
       return store.disableTotpFactor({
         principalId: principal,
         factorId: factor,
