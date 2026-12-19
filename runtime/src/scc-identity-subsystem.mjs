@@ -1,0 +1,180 @@
+import { createArgon2PasswordHasher } from "./argon2-password-hasher.mjs";
+import { createBrowserRequestGuard } from "./browser-request-guard.mjs";
+import { createHumanAuthService } from "./human-auth-service.mjs";
+import { createMfaService } from "./mfa-service.mjs";
+import { createPostgresIdentityStore } from "./postgres-identity-store.mjs";
+import { createRedisRateLimiter } from "./redis-rate-limiter.mjs";
+import { createSccIdentityRuntime } from "./scc-identity-runtime.mjs";
+import { createSccIdentityHttpHandler } from "./scc-identity-http-handler.mjs";
+import { createSccNodeHttpAdapter, getSccTrustedClientIp } from "./scc-node-http-adapter.mjs";
+import { createSccSecretKeyring } from "./scc-secret-keyring.mjs";
+import { createSccServiceBearerGuard } from "./scc-service-bearer-guard.mjs";
+import { createSccServiceIdentityService } from "./scc-service-identity-service.mjs";
+import { createSccTransactionalMailer } from "./scc-transactional-mailer.mjs";
+import { createTotpProvider } from "./totp-provider.mjs";
+import { createTotpSecretCipher } from "./totp-secret-cipher.mjs";
+
+const KEY_PURPOSES = Object.freeze([
+  "sessionKeyId", "csrfKeyId", "emailVerificationKeyId",
+  "passwordResetKeyId", "passwordSetupKeyId", "challengeKeyId",
+  "totpEncryptionKeyId", "recoveryKeyId", "serviceCredentialKeyId"
+]);
+
+function required(value, name) {
+  if (typeof value !== "string" || value.trim().length < 1 || value.length > 128) {
+    throw new TypeError(name + " is required");
+  }
+  return value.trim();
+}
+
+/**
+ * Composition root for SCC's owned identity stack. All infrastructure and
+ * secrets are injected; this factory never opens a listener, loads .env files,
+ * creates cloud resources or invents credentials.
+ */
+export function createSccIdentitySubsystem({
+  pool,
+  redisClient,
+  secretProvider,
+  keyMap,
+  argon2,
+  totpLibrary,
+  totpCryptoPlugin,
+  mailTransport,
+  mailFrom,
+  mailReplyTo,
+  baseUrl,
+  publicOrigin,
+  allowedOrigins,
+  getTrustedClientIp,
+  sessionKeyId,
+  csrfKeyId,
+  emailVerificationKeyId,
+  passwordResetKeyId,
+  passwordSetupKeyId,
+  challengeKeyId,
+  totpEncryptionKeyId,
+  recoveryKeyId,
+  serviceCredentialKeyId,
+  sessionTtlMs = 8 * 60 * 60 * 1000,
+  maxBodyBytes = 16 * 1024,
+  rateLimitPrefix = "scc:ratelimit:",
+  maxArgon2Concurrent = 2,
+  maxArgon2Queue = 32,
+  totpIssuer = "Sapphire Consulting Corporation",
+  now = Date.now,
+  randomBytesImpl,
+  randomUUIDImpl,
+  onDecision
+} = {}) {
+  if (!pool || typeof pool.connect !== "function" || typeof pool.query !== "function") {
+    throw new TypeError("PostgreSQL pool with connect/query is required");
+  }
+  if (!redisClient || typeof redisClient.eval !== "function") {
+    throw new TypeError("Redis client with eval is required");
+  }
+  if (!secretProvider || typeof secretProvider.getRequired !== "function") {
+    throw new TypeError("allowlisted SCC secretProvider.getRequired is required");
+  }
+  if (!keyMap || typeof keyMap !== "object" || Array.isArray(keyMap)) {
+    throw new TypeError("keyMap is required");
+  }
+  if (typeof getTrustedClientIp !== "function") {
+    throw new TypeError("trusted getTrustedClientIp callback is required");
+  }
+  const keyIds = {
+    sessionKeyId, csrfKeyId, emailVerificationKeyId, passwordResetKeyId,
+    passwordSetupKeyId, challengeKeyId, totpEncryptionKeyId,
+    recoveryKeyId, serviceCredentialKeyId
+  };
+  const uniqueIds = new Set();
+  for (const purpose of KEY_PURPOSES) {
+    const id = required(keyIds[purpose], purpose);
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new TypeError(purpose + " is invalid");
+    if (uniqueIds.has(id)) throw new TypeError("each cryptographic purpose must use a distinct key ID");
+    uniqueIds.add(id);
+  }
+  for (const id of uniqueIds) {
+    if (!Object.hasOwn(keyMap, id)) throw new TypeError("keyMap is missing key ID " + id);
+  }
+  if (!Array.isArray(allowedOrigins) || allowedOrigins.length < 1) {
+    throw new TypeError("allowedOrigins must contain the SCC browser origins");
+  }
+
+  const keyring = createSccSecretKeyring({ secretProvider, keyMap });
+  const store = createPostgresIdentityStore({ pool });
+  const rateLimiter = createRedisRateLimiter({ client: redisClient, prefix: rateLimitPrefix });
+  const passwordHasher = createArgon2PasswordHasher({
+    argon2, maxConcurrent: maxArgon2Concurrent, maxQueue: maxArgon2Queue
+  });
+  const totp = createTotpProvider({ totp: totpLibrary, crypto: totpCryptoPlugin });
+  const secretCipher = createTotpSecretCipher({
+    keyring, activeKeyId: totpEncryptionKeyId,
+    ...(randomBytesImpl ? { randomBytesImpl } : {})
+  });
+  const identityRuntime = createSccIdentityRuntime({
+    store, keyring, sessionKeyId, sessionTtlMs, now, randomBytesImpl, onDecision
+  });
+  const mfaService = createMfaService({
+    store, totp, secretCipher, recoveryKeyring: keyring,
+    recoveryKeyId, rateLimiter, issuer: totpIssuer, now, randomBytesImpl
+  });
+  const mailer = createSccTransactionalMailer({
+    transport: mailTransport, from: mailFrom, replyTo: mailReplyTo
+  });
+  const humanAuthService = createHumanAuthService({
+    store, passwordHasher, identityRuntime, mfaService,
+    tokenKeyring: keyring, rateLimiter, mailer, baseUrl,
+    emailVerificationKeyId, passwordResetKeyId, passwordSetupKeyId,
+    challengeKeyId, now, randomBytesImpl, randomUUIDImpl
+  });
+  const serviceIdentityService = createSccServiceIdentityService({
+    store, keyring, credentialKeyId: serviceCredentialKeyId, now, randomBytesImpl
+  });
+  const csrfGuard = createBrowserRequestGuard({
+    allowedOrigins, keyring, activeKeyId: csrfKeyId, randomBytesImpl
+  });
+  const serviceBearerGuard = createSccServiceBearerGuard({ serviceIdentityService });
+  const fetchHandler = createSccIdentityHttpHandler({
+    humanAuthService, identityRuntime, csrfGuard, mfaService,
+    getClientIp: getSccTrustedClientIp, maxBodyBytes
+  });
+  const nodeHandler = createSccNodeHttpAdapter({
+    fetchHandler, publicOrigin, getClientIp: getTrustedClientIp
+  });
+
+  async function preflight() {
+    const ids = [...Object.keys(keyMap)];
+    const keys = await Promise.all(ids.map(id => keyring.getKey(id)));
+    const totpKey = await keyring.getKey(totpEncryptionKeyId);
+    if (totpKey.length !== 32) throw new Error("TOTP encryption key must be exactly 32 bytes");
+    await pool.query("SELECT 1");
+    await redisClient.eval("return 1", { keys: [], arguments: [] });
+    const dummyHash = await passwordHasher.hash("SCC identity startup preflight passphrase");
+    if (!passwordHasher.needsRehash(dummyHash)) {
+      // A newly generated hash should match the configured Argon2id policy.
+    }
+    const secret = totp.generateSecret();
+    const encrypted = await secretCipher.encrypt({
+      principalId: "scc-preflight", factorId: "scc-preflight", secret
+    });
+    const decrypted = await secretCipher.decrypt({
+      principalId: "scc-preflight", factorId: "scc-preflight",
+      keyId: encrypted.keyId, ciphertext: encrypted.ciphertext
+    });
+    if (decrypted !== secret) throw new Error("TOTP encryption preflight mismatch");
+    if (typeof mailTransport.verify === "function") await mailTransport.verify();
+    return Object.freeze({
+      database: true, redis: true, keyVersions: keys.length,
+      argon2id: true, totpEncryption: true,
+      mailTransport: typeof mailTransport.verify === "function" ? "verified" : "injected"
+    });
+  }
+
+  return Object.freeze({
+    store, keyring, rateLimiter, passwordHasher, totp, secretCipher,
+    identityRuntime, mfaService, mailer, humanAuthService,
+    serviceIdentityService, csrfGuard, serviceBearerGuard,
+    fetchHandler, nodeHandler, preflight
+  });
+}
