@@ -157,6 +157,19 @@ export function createHumanAuthService({
     return safeCookie(session) ?? Object.freeze({ status: "invalid_credentials" });
   }
 
+  async function completePasswordToken(token, newPassword, allowedKeyIds) {
+    const password = validPassword(newPassword);
+    const derived = await deriveOpaqueTokenDigest({ token, keyring: tokenKeyring }).catch(() => null);
+    if (!derived || !allowedKeyIds.includes(derived.keyId)) return false;
+    const encoded = await passwordHasher.hash(password);
+    return store.consumePasswordResetToken({
+      tokenHash: derived.digest,
+      keyId: derived.keyId,
+      passwordHash: encoded,
+      now: new Date(now())
+    });
+  }
+
   return Object.freeze({
     /** Admin-authorized invitation; caller must check identity:invite permission. */
     async inviteUser({ principalId, email } = {}) {
@@ -252,20 +265,11 @@ export function createHumanAuthService({
     },
 
     async completePasswordSetup({ token, newPassword } = {}) {
-      return this.completePasswordReset({ token, newPassword });
+      return completePasswordToken(token, newPassword, [keyIds.setup]);
     },
 
     async completePasswordReset({ token, newPassword } = {}) {
-      const password = validPassword(newPassword);
-      const derived = await deriveOpaqueTokenDigest({ token, keyring: tokenKeyring }).catch(() => null);
-      if (!derived || ![keyIds.reset, keyIds.setup].includes(derived.keyId)) return false;
-      const encoded = await passwordHasher.hash(password);
-      return store.consumePasswordResetToken({
-        tokenHash: derived.digest,
-        keyId: derived.keyId,
-        passwordHash: encoded,
-        now: new Date(now())
-      });
+      return completePasswordToken(token, newPassword, [keyIds.reset]);
     },
 
     async login({ email, password, clientIp } = {}) {
