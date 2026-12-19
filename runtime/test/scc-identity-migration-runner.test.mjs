@@ -57,7 +57,7 @@ test("strips only the outer migration transaction wrapper", () => {
   const sql = "BEGIN;\nCREATE FUNCTION example() RETURNS void AS $$ BEGIN RETURN; END; $$ LANGUAGE plpgsql;\nCOMMIT;";
   const body = stripSccIdentityMigrationTransaction(sql);
   assert.match(body, /CREATE FUNCTION/);
-  assert.match(body, /BEGIN; RETURN; END;/);
+  assert.match(body, /BEGIN RETURN; END;/);
   assert.doesNotMatch(body, /^BEGIN;/);
   assert.throws(() => stripSccIdentityMigrationTransaction("SELECT 1;"), /outer BEGIN\/COMMIT wrapper/);
 });
@@ -71,7 +71,7 @@ test("applies migrations once in order and records immutable checksums", async (
   assert.deepEqual(fake.ledger.map(row => row.migration_version), ["010", "011"]);
   assert.ok(fake.queries.some(item => item.sql === "SELECT pg_advisory_lock(hashtextextended('scc-identity-migrations', 0))"));
   assert.ok(fake.queries.some(item => item.sql === "SELECT pg_advisory_unlock(hashtextextended('scc-identity-migrations', 0))"));
-  assert.ok(fake.queries.some(item => item.sql === "CREATE TABLE IF NOT EXISTS scc_schema_migrations (\n  migration_version"));
+  assert.ok(fake.queries.some(item => item.sql.startsWith("CREATE TABLE IF NOT EXISTS scc_schema_migrations (")));
   assert.equal(fake.queries.filter(item => item.sql === "BEGIN").length, 2);
   assert.equal(fake.queries.filter(item => item.sql === "COMMIT").length, 2);
   assert.equal(fake.released, true);
