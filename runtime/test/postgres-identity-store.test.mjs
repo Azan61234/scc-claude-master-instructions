@@ -96,11 +96,11 @@ test("active session lookup requires the matching key id and returns no raw cred
 test("membership resolution binds trusted tenant/project context and deduplicates permissions", async () => {
   const pool = fakePool({ rows: [
     { tenant_id: "tenant-a", project_id: "project-a", membership_status: "active",
-      principal_status: "active", permission_id: "memory:read" },
+      principal_status: "active", tenant_status: "active", project_status: "active", permission_id: "memory:read" },
     { tenant_id: "tenant-a", project_id: "project-a", membership_status: "active",
-      principal_status: "active", permission_id: "memory:read" },
+      principal_status: "active", tenant_status: "active", project_status: "active", permission_id: "memory:read" },
     { tenant_id: "tenant-a", project_id: "project-a", membership_status: "active",
-      principal_status: "active", permission_id: "memory:write" }
+      principal_status: "active", tenant_status: "active", project_status: "active", permission_id: "memory:write" }
   ] });
   const store = createPostgresIdentityStore({ pool });
   const membership = await store.resolveMembership({
