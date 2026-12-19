@@ -163,7 +163,7 @@ export function createPostgresIdentityStore({ pool } = {}) {
     } = {}) {
       const requestedPrincipal = requiredText(principalId, "principalId", 128);
       const normalizedEmail = requiredText(email, "email", 320).toLowerCase();
-      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) throw new TypeError("email is invalid");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) throw new TypeError("email is invalid");
       const tenant = requiredText(tenantId, "tenantId", 128);
       const project = requiredText(projectId, "projectId", 128);
       const role = requiredText(roleId, "roleId", 128);
