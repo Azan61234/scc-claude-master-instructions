@@ -71,7 +71,8 @@ const passwordHasher = createArgon2PasswordHasher({ argon2 });
 - scc-service-identity-service.mjs provisions project-bound machine identities and one-time credentials, authenticates them and enforces exact tenant/project/scope checks. PostgreSQL creation, rotation, revocation and disable paths recheck human administrator permissions and write audit events.
 - scc-identity-http-handler.mjs supplies Fetch-compatible routes for login, MFA challenge, logout, password setup/reset and email verification. It enforces exact Origin, CSRF on authenticated logout, bounded JSON bodies, no-store headers and cookie-only session delivery.
 - Argon2id hashing/verification is concurrency-limited with a bounded queue. The HTTP adapter requires a trusted getClientIp callback.
-- The adapter is not mounted to a live server. SCC email delivery, privileged invitation/MFA administration routes, trusted proxy configuration, HSTS/CSP/CORS edge settings, session rotation, production secret-manager deployment and operational monitoring remain required.
+- The adapter now includes permission-checked project invitations, password reauthentication, MFA enrollment/recovery/policy routes and a strict service bearer guard for worker APIs. Enabling MFA revokes existing sessions; disabling a mandatory factor requires an authorized project policy change.
+- The adapter and bearer guard are not mounted to a live server. SCC email delivery, secure credential handoff, trusted proxy configuration, HSTS/CSP/CORS edge settings, session rotation, production secret-manager deployment and operational monitoring remain required.
 
 ## Production approvals
 
