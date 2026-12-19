@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,6 +23,7 @@ test("SCC identity end-to-end: invitation, password, MFA, session, reset and wor
   const app = new Pool({ connectionString: config.pgAppUrl });
   const redisClient = createClient({ url: config.redisUrl });
   await redisClient.connect();
+  let server;
 
   const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
   const tenantId = "e2e-tenant-" + suffix;
@@ -127,6 +129,12 @@ test("SCC identity end-to-end: invitation, password, MFA, session, reset and wor
       maxArgon2Queue: 8
     });
     const preflight = await subsystem.preflight();
+    server = createServer(subsystem.nodeHandler);
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    const requestBase = "http://127.0.0.1:" + server.address().port;
     assert.equal(preflight.database, true);
     assert.equal(preflight.redis, true);
     assert.equal(preflight.argon2id, true);
@@ -166,19 +174,19 @@ test("SCC identity end-to-end: invitation, password, MFA, session, reset and wor
     const browserHeaders = {
       origin: "https://sapphire-cc.com",
       "content-type": "application/json",
-      "x-scc-trusted-client-ip": "203.0.113.77"
+      "x-scc-trusted-client-ip": "198.51.100.99"
     };
     async function post(path, body, extraHeaders = {}) {
-      return subsystem.fetchHandler(new Request("https://sapphire-cc.com" + path, {
+      return fetch(requestBase + path, {
         method: "POST",
         headers: { ...browserHeaders, ...extraHeaders },
         body: JSON.stringify(body)
-      }));
+      });
     }
     async function csrf(cookie) {
-      const response = await subsystem.fetchHandler(new Request("https://sapphire-cc.com/auth/csrf", {
+      const response = await fetch(requestBase + "/auth/csrf", {
         headers: { cookie }
-      }));
+      });
       assert.equal(response.status, 200);
       return (await response.json()).csrfToken;
     }
@@ -291,6 +299,7 @@ test("SCC identity end-to-end: invitation, password, MFA, session, reset and wor
       tenantId, projectId, requiredScope: "memory:read"
     }), null, "disabling a service identity revokes all credentials");
   } finally {
+    if (server?.listening) await new Promise(resolve => server.close(resolve));
     await redisClient.quit();
     await app.end();
     await admin.end();
