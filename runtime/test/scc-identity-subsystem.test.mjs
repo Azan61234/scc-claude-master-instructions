@@ -102,6 +102,19 @@ test("composition root rejects missing infrastructure, key purposes and invalid 
   }), /exact HTTPS origin/);
 });
 
+test("composition preflight rejects reused key material across cryptographic purposes", async () => {
+  const f = fixture({
+    secretProvider: { async getRequired() {
+      return Buffer.alloc(32, 9).toString("base64url");
+    } }
+  });
+  const subsystem = createSccIdentitySubsystem(f.config);
+  await assert.rejects(
+    subsystem.preflight(),
+    /distinct secret values/
+  );
+});
+
 test("composition root fails preflight when key material is missing or malformed", async () => {
   const f = fixture({
     secretProvider: { async getRequired(name) {
