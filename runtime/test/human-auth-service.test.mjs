@@ -41,6 +41,11 @@ function fixture({ denyRateLimit = false, rateLimitUnavailable = false } = {}) {
     async createPasswordResetToken(input) {
       tokens.set(input.tokenHash, { ...input, purpose: "reset" }); return true;
     },
+    async findActivePasswordResetToken({ tokenHash, keyId }) {
+      const token = tokens.get(tokenHash);
+      if (!token || token.keyId !== keyId || !["setup", "reset"].includes(token.purpose) || token.used) return null;
+      return { principalId: token.principalId };
+    },
     async consumePasswordResetToken({ tokenHash, keyId, passwordHash }) {
       const token = tokens.get(tokenHash);
       if (!token || token.keyId !== keyId || !["setup", "reset"].includes(token.purpose) || token.used) return false;
@@ -144,15 +149,15 @@ test("password setup and email verification consume separate one-time tokens", a
   const setup = new URL(f.sent[0].setupUrl).searchParams.get("token");
   const verify = new URL(f.sent[0].verificationUrl).searchParams.get("token");
   assert.equal(await f.service.completePasswordSetup({
-    token: setup, newPassword: "a long secure passphrase 2026"
+    token: setup, newPassword: "a long secure passphrase 2026", clientIp: "127.0.0.1"
   }), true);
   assert.equal(await f.service.completePasswordSetup({
-    token: setup, newPassword: "a long secure passphrase 2026"
+    token: setup, newPassword: "a long secure passphrase 2026", clientIp: "127.0.0.1"
   }), false);
   assert.equal(await f.service.completePasswordReset({
-    token: setup, newPassword: "another secure passphrase"
+    token: setup, newPassword: "another secure passphrase", clientIp: "127.0.0.1"
   }), false, "setup tokens cannot be used as reset tokens");
-  assert.equal(await f.service.verifyEmail({ token: verify }), true);
+  assert.equal(await f.service.verifyEmail({ token: verify, clientIp: "127.0.0.1" }), true);
   assert.equal(await f.service.verifyEmail({ token: verify }), false);
   assert.equal((await f.service.login({
     email: "new@example.test", password: "a long secure passphrase 2026", clientIp: "127.0.0.1"
@@ -238,17 +243,17 @@ test("password reset responses do not disclose account existence and reset token
   const reset = f.sent.find(x => x.type === "reset");
   const token = new URL(reset.resetUrl).searchParams.get("token");
   assert.equal(await f.service.completePasswordReset({
-    token, newPassword: "brand new secure passphrase 2026"
+    token, newPassword: "brand new secure passphrase 2026", clientIp: "127.0.0.1"
   }), true);
   assert.equal(await f.service.completePasswordReset({
-    token, newPassword: "brand new secure passphrase 2026"
+    token, newPassword: "brand new secure passphrase 2026", clientIp: "127.0.0.1"
   }), false);
 });
 
 test("password policy, trusted proxy IP and base URL requirements are enforced", async () => {
   const f = fixture();
   await assert.rejects(f.service.completePasswordReset({
-    token: "invalid", newPassword: "short"
+    token: "invalid", newPassword: "short", clientIp: "127.0.0.1"
   }), /12 characters/);
   assert.equal((await f.service.login({
     email: "user@example.test", password: "correct horse battery staple", clientIp: "not-an-ip"
