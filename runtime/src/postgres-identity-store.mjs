@@ -119,14 +119,16 @@ export function createPostgresIdentityStore({ pool } = {}) {
       const prior = rotatedFrom === null ? null : validDigest(rotatedFrom, "rotatedFrom");
       if (expiry.getTime() <= Date.now()) throw new RangeError("expiresAt must be in the future");
 
-      await pool.query(
+      const inserted = await pool.query(
         `INSERT INTO scc_auth_sessions
            (session_hash, key_id, principal_id, expires_at, rotated_from)
          SELECT $1, $2, p.principal_id, $4, $5
            FROM scc_principals p
-          WHERE p.principal_id = $3 AND p.status = 'active'`,
+          WHERE p.principal_id = $3 AND p.status = 'active'
+         RETURNING session_hash`,
         [digest, key, principal, expiry, prior]
       );
+      if (inserted.rowCount !== 1) return null;
       return { sessionHash: digest, principalId: principal, expiresAt: expiry };
     },
 
