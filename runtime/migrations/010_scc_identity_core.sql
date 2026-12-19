@@ -140,7 +140,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_scc_mfa_one_active_totp
   WHERE disabled_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS scc_mfa_recovery_codes (
-  recovery_code_hash CHAR(64) PRIMARY KEY CHECK (recovery_code_hash ~ '^[a-f0-9]{64}
+  recovery_code_hash CHAR(64) PRIMARY KEY CHECK (recovery_code_hash ~ '^[a-f0-9]{64}$'),
+  key_id TEXT NOT NULL,
+  principal_id TEXT NOT NULL REFERENCES scc_human_users(principal_id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   consumed_at TIMESTAMPTZ NULL
 );
 CREATE INDEX IF NOT EXISTS idx_scc_mfa_recovery_principal
