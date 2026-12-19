@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 function requiredText(value, name, max = 256) {
   if (typeof value !== "string" || value.trim().length < 1 || value.length > max) {
     throw new TypeError(name + " must be a non-empty string of at most " + max + " characters");
@@ -655,6 +656,7 @@ export function createPostgresIdentityStore({ pool } = {}) {
         const authorized = await client.query(
           "SELECT 1 FROM scc_tenant_memberships m " +
           "JOIN scc_principals p ON p.principal_id = m.principal_id " +
+          "JOIN scc_human_users hu ON hu.principal_id = m.principal_id " +
           "JOIN scc_role_permissions rp ON rp.role_id = m.role_id " +
           "WHERE m.principal_id = $1 AND m.tenant_id = $2 AND m.project_id = $3 " +
           "AND m.status = 'active' AND p.status = 'active' " +
@@ -675,7 +677,7 @@ export function createPostgresIdentityStore({ pool } = {}) {
           "INSERT INTO scc_security_audit_events " +
           "(event_id, actor_principal_id, tenant_id, project_id, event_type, outcome, metadata) " +
           "VALUES ($1, $2, $3, $4, 'identity.service.created', 'success', $5::jsonb)",
-          ["service-create-" + serviceId, actor, tenant, project, JSON.stringify({ servicePrincipalId: serviceId })]
+          ["service-create-" + randomUUID(), actor, tenant, project, JSON.stringify({ servicePrincipalId: serviceId })]
         );
         return Object.freeze({
           principalId: serviceId, tenantId: tenant, projectId: project, displayName: label
@@ -725,6 +727,7 @@ export function createPostgresIdentityStore({ pool } = {}) {
           "SELECT ARRAY_AGG(DISTINCT rp.permission_id) AS permission_ids " +
           "FROM scc_tenant_memberships m " +
           "JOIN scc_principals p ON p.principal_id = m.principal_id " +
+          "JOIN scc_human_users hu ON hu.principal_id = m.principal_id " +
           "JOIN scc_role_permissions rp ON rp.role_id = m.role_id " +
           "WHERE m.principal_id = $1 AND m.tenant_id = $2 AND m.project_id = $3 " +
           "AND m.status = 'active' AND p.status = 'active'",
@@ -734,6 +737,14 @@ export function createPostgresIdentityStore({ pool } = {}) {
         if (!granted.has("identity:manage") || normalizedScopes.some(scope => !granted.has(scope))) {
           return null;
         }
+        if (previous) {
+          const oldCredential = await client.query(
+            "SELECT credential_hash FROM scc_service_credentials " +
+            "WHERE credential_hash = $1 AND principal_id = $2 AND revoked_at IS NULL FOR UPDATE",
+            [previous, serviceId]
+          );
+          if (oldCredential.rowCount !== 1) return null;
+        }
         const inserted = await client.query(
           "INSERT INTO scc_service_credentials " +
           "(credential_hash, key_id, principal_id, scopes, expires_at, rotated_from) " +
@@ -741,11 +752,18 @@ export function createPostgresIdentityStore({ pool } = {}) {
           [digest, key, serviceId, normalizedScopes, expiry, previous]
         );
         if (inserted.rowCount !== 1) return null;
+        if (previous) {
+          await client.query(
+            "UPDATE scc_service_credentials SET revoked_at = NOW() " +
+            "WHERE credential_hash = $1 AND principal_id = $2 AND revoked_at IS NULL",
+            [previous, serviceId]
+          );
+        }
         await client.query(
           "INSERT INTO scc_security_audit_events " +
           "(event_id, actor_principal_id, tenant_id, project_id, event_type, outcome, metadata) " +
           "VALUES ($1, $2, $3, $4, 'identity.service_credential.created', 'success', $5::jsonb)",
-          ["service-credential-create-" + digest.slice(0, 32), actor, tenant, project,
+          ["service-credential-create-" + randomUUID(), actor, tenant, project,
             JSON.stringify({ servicePrincipalId: serviceId, scopes: normalizedScopes })]
         );
         return Object.freeze({
