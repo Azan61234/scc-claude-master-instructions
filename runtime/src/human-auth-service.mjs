@@ -2,6 +2,13 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { createOpaqueToken, deriveOpaqueTokenDigest } from "./opaque-token.mjs";
 
+function requiredText(value, name, max = 128) {
+  if (typeof value !== "string" || value.trim().length < 1 || value.length > max) {
+    throw new TypeError(name + " is required");
+  }
+  return value.trim();
+}
+
 function normalizeEmail(value) {
   if (typeof value !== "string" || value.trim().length < 3 || value.length > 320) {
     throw new TypeError("email is required");
