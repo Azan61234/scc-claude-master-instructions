@@ -16,15 +16,19 @@ function fixture({ denyRateLimit = false, rateLimitUnavailable = false } = {}) {
     async verify(encoded, password) { return encoded === hash(password); }
   };
   const store = {
-    async createHumanIdentity({ principalId, email, passwordHash, mfaRequired = false }) {
-      if (users.has(email)) return false;
+    async createInvitedHuman({ principalId, email, tenantId, projectId, roleId, createdBy }) {
+      if (users.has(email) || !tenantId || !projectId || !roleId || !createdBy) return null;
       users.set(email, {
-        principalId, email, passwordHash, mfaRequired,
-        status: "active", emailVerifiedAt: null
+        principalId, email, passwordHash: null, mfaRequired: false,
+        tenantId, projectId, roleId, status: "active", emailVerifiedAt: null
       });
-      return true;
+      return { principalId, email, tenantId, projectId, roleId, status: "invited" };
     },
     async findHumanByEmail(email) { return users.get(email) ?? null; },
+    async findHumanByPrincipalId({ principalId }) {
+      return [...users.values()].find(x => x.principalId === principalId) ?? null;
+    },
+    async setMfaRequiredForProject(input) { return input.required === true || input.required === false; },
     async createEmailVerificationToken(input) {
       tokens.set(input.tokenHash, { ...input, purpose: "email" }); return true;
     },
@@ -113,7 +117,8 @@ function fixture({ denyRateLimit = false, rateLimitUnavailable = false } = {}) {
     passwordSetupKeyId: "setup-v1",
     challengeKeyId: "challenge-v1",
     now: () => 1_700_000_000_000,
-    randomBytesImpl: size => Buffer.alloc(size, ++random)
+    randomBytesImpl: size => Buffer.alloc(size, ++random),
+    randomUUIDImpl: () => "invited-" + (++random)
   });
   users.set("user@example.test", {
     principalId: "human-1", email: "user@example.test",
@@ -136,10 +141,12 @@ function fixture({ denyRateLimit = false, rateLimitUnavailable = false } = {}) {
 test("invitation creates an unprivileged account and sends separate setup and verification links", async () => {
   const f = fixture();
   const invited = await f.service.inviteUser({
-    principalId: "invited-1", email: "New.User@Example.Test"
+    email: "New.User@Example.Test", tenantId: "tenant-a",
+    projectId: "project-a", roleId: "role-member", createdBy: "human-admin"
   });
   assert.deepEqual(invited, {
-    principalId: "invited-1", email: "new.user@example.test", status: "invited"
+    principalId: "invited-1", email: "new.user@example.test",
+    tenantId: "tenant-a", projectId: "project-a", roleId: "role-member", status: "invited"
   });
   assert.equal(f.users.get("new.user@example.test").passwordHash, null);
   assert.equal(f.sent[0].type, "invitation");
@@ -150,7 +157,10 @@ test("invitation creates an unprivileged account and sends separate setup and ve
 
 test("password setup and email verification consume separate one-time tokens", async () => {
   const f = fixture();
-  await f.service.inviteUser({ principalId: "invited-1", email: "new@example.test" });
+  await f.service.inviteUser({
+    email: "new@example.test", tenantId: "tenant-a",
+    projectId: "project-a", roleId: "role-member", createdBy: "human-admin"
+  });
   const setup = new URL(f.sent[0].setupUrl).searchParams.get("token");
   const verify = new URL(f.sent[0].verificationUrl).searchParams.get("token");
   assert.equal(await f.service.completePasswordSetup({
@@ -167,6 +177,20 @@ test("password setup and email verification consume separate one-time tokens", a
   assert.equal((await f.service.login({
     email: "new@example.test", password: "a long secure passphrase 2026", clientIp: "127.0.0.1"
   })).status, "authenticated");
+});
+
+test("recent password reauthentication is rate-limited and returns only server-side identity", async () => {
+  const f = fixture();
+  assert.deepEqual(await f.service.reauthenticate({
+    principalId: "human-1", password: "correct horse battery staple", clientIp: "127.0.0.1"
+  }), { principalId: "human-1", email: "user@example.test" });
+  assert.equal(await f.service.reauthenticate({
+    principalId: "human-1", password: "incorrect password", clientIp: "127.0.0.1"
+  }), null);
+  assert.equal(await f.service.setMfaRequired({
+    principalId: "human-1", required: true, updatedBy: "human-admin",
+    tenantId: "tenant-a", projectId: "project-a"
+  }), true);
 });
 
 test("login returns a host-only cookie without exposing the raw session credential", async () => {

@@ -67,9 +67,13 @@ const passwordHasher = createArgon2PasswordHasher({ argon2 });
 - `createTotpSecretCipher` uses Node AES-256-GCM and binds encrypted TOTP seed data to the principal and factor IDs. Only ciphertext and key ID belong in PostgreSQL.
 - `createTotpProvider` wraps pinned `otplib@13.6.0` and the Node crypto plugin; `createMfaService` implements enrollment, replay-safe verification, single-use recovery codes and atomic factor disable/session revocation.
 - `createRedisRateLimiter` provides atomic shared fixed-window limits and fails closed on Redis errors. MFA operations require this distributed limiter; password-login throttling and route-level IP/account policies still need to be wired.
+- MFA service operations require a trusted server-derived session or one-time password-verified challenge context; security changes require recent password reauthentication and live session revalidation.
 - human-auth-service.mjs provides invitation, email verification, password setup/reset, password login, MFA challenge and logout orchestration. browser-request-guard.mjs enforces exact-origin and session-bound CSRF checks for unsafe browser requests.
 - scc-service-identity-service.mjs provisions project-bound machine identities and one-time credentials, authenticates them and enforces exact tenant/project/scope checks. PostgreSQL creation, rotation, revocation and disable paths recheck human administrator permissions and write audit events.
-- Actual HTTP route integration, trusted proxy/IP configuration, SCC email delivery, mandatory MFA administration/recovery, session rotation, secret-manager deployment and operational monitoring remain required before production.
+- scc-identity-http-handler.mjs supplies Fetch-compatible routes for login, MFA challenge, logout, password setup/reset and email verification. It enforces exact Origin, CSRF on authenticated logout, bounded JSON bodies, no-store headers and cookie-only session delivery.
+- Argon2id hashing/verification is concurrency-limited with a bounded queue. The HTTP adapter requires a trusted getClientIp callback.
+- The adapter now includes permission-checked project invitations, password reauthentication, MFA enrollment/recovery/policy routes and a strict service bearer guard for worker APIs. Enabling MFA revokes existing sessions; disabling a mandatory factor requires an authorized project policy change.
+- The adapter and bearer guard are not mounted to a live server. SCC email delivery, secure credential handoff, trusted proxy configuration, HSTS/CSP/CORS edge settings, session rotation, production secret-manager deployment and operational monitoring remain required.
 
 ## Production approvals
 
@@ -143,6 +147,3 @@ Stripe API v1 stores the first response after endpoint execution begins, includi
 Stripe does not consume SCC fencing tokens. SCC still validates the active task lease and fencing token locally before beginning the operation, while Stripe's idempotency key is the provider-side duplicate barrier. This is not remote fencing and does not make all Stripe endpoints automatically safe: configure one fixed endpoint per adapter, validate its input schema, and use only the documented Stripe API v1 contract. The adapter is opt-in; no Stripe credentials or live API calls are included in CI.
 
 Tests use an injected fake fetch implementation and cover host/method/header pinning, nested form encoding, safe error handling, no internal retries, invalid inputs, wrapper policy propagation and PostgreSQL retention-expiry blocking. See [Phase 7 provider adapter design](../docs/PHASE_7_3_PROVIDER_IDEMPOTENCY.md).
-- scc-identity-http-handler.mjs supplies Fetch-compatible routes for login, MFA challenge, logout, password setup/reset and email verification. It enforces exact Origin, CSRF on authenticated logout, bounded JSON bodies, no-store headers and cookie-only session delivery.
-- Argon2id hashing/verification is concurrency-limited with a bounded queue. The HTTP adapter requires a trusted getClientIp callback.
-- The adapter is not mounted to a live server. SCC email delivery, privileged invitation/MFA administration routes, trusted proxy configuration, HSTS/CSP/CORS edge settings, session rotation, production secret-manager deployment and operational monitoring remain required.

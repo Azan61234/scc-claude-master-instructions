@@ -64,6 +64,19 @@ function sessionCredential(request) {
   return values[0];
 }
 
+function trustedMfaContext(identity) {
+  if (!identity || typeof identity.subject !== "string" ||
+      typeof identity.sessionId !== "string" || !identity.sessionId ||
+      typeof identity.sessionCredential !== "string" || !identity.sessionCredential) return null;
+  return Object.freeze({
+    type: "scc_authenticated_session",
+    subject: identity.subject,
+    sessionId: identity.sessionId,
+    sessionCredential: identity.sessionCredential,
+    recentPasswordAuthentication: true
+  });
+}
+
 function withSessionCookie(result) {
   if (!result || result.status !== "authenticated" ||
       typeof result.cookie !== "string" || !result.cookie.startsWith("__Host-scc_session=")) {
@@ -83,19 +96,29 @@ export function createSccIdentityHttpHandler({
   humanAuthService,
   identityRuntime,
   csrfGuard,
+  mfaService,
   getClientIp,
   maxBodyBytes = 16 * 1024
 } = {}) {
   const serviceMethods = [
     "login", "logout", "requestPasswordReset", "completePasswordReset",
     "completePasswordSetup", "resendEmailVerification", "verifyEmail",
-    "completeMfaLogin"
+    "completeMfaLogin", "inviteUser", "reauthenticate", "setMfaRequired"
   ];
   if (!humanAuthService || serviceMethods.some(name => typeof humanAuthService[name] !== "function")) {
     throw new TypeError("humanAuthService is missing required SCC auth operations");
   }
-  if (!identityRuntime || typeof identityRuntime.authenticate !== "function") {
-    throw new TypeError("identityRuntime.authenticate is required");
+  if (!identityRuntime || typeof identityRuntime.authenticate !== "function" ||
+      typeof identityRuntime.authorize !== "function" ||
+      typeof identityRuntime.clearSessionCookie !== "function") {
+    throw new TypeError("identityRuntime authenticate/authorize/cookie operations are required");
+  }
+  const mfaMethods = [
+    "beginTotpEnrollment", "confirmTotpEnrollment",
+    "generateRecoveryCodes", "disableTotpFactor"
+  ];
+  if (!mfaService || mfaMethods.some(name => typeof mfaService[name] !== "function")) {
+    throw new TypeError("mfaService is missing required enrollment/recovery operations");
   }
   if (!csrfGuard || typeof csrfGuard.isAllowedOrigin !== "function" ||
       typeof csrfGuard.issueCsrfToken !== "function" ||
@@ -110,7 +133,9 @@ export function createSccIdentityHttpHandler({
   async function authenticate(request) {
     const credential = sessionCredential(request);
     if (!credential) return null;
-    return identityRuntime.authenticate({ credential });
+    const identity = await identityRuntime.authenticate({ credential });
+    if (!identity) return null;
+    return Object.freeze({ ...identity, sessionCredential: credential });
   }
 
   async function requireCsrf(request, identity) {
@@ -168,12 +193,160 @@ export function createSccIdentityHttpHandler({
       return json({ error: "invalid_credentials" }, 401);
     }
 
+    if (pathname === "/auth/invitations") {
+      if (![body.email, body.tenantId, body.projectId, body.roleId, body.password].every(value => typeof value === "string")) {
+        return json({ error: "invalid_request" }, 400);
+      }
+      const identity = await authenticate(request);
+      if (!identity) return json({ error: "unauthenticated" }, 401);
+      if (!await requireCsrf(request, identity)) return json({ error: "csrf_denied" }, 403);
+      const reauthenticated = await humanAuthService.reauthenticate({
+        principalId: identity.subject, password: body.password, clientIp: ip
+      });
+      if (!reauthenticated) return json({ error: "reauthentication_required" }, 401);
+      const allowed = await identityRuntime.authorize({
+        identity, permission: "identity:invite",
+        tenantId: body.tenantId, projectId: body.projectId
+      });
+      if (!allowed) return json({ error: "forbidden" }, 403);
+      const invited = await humanAuthService.inviteUser({
+        email: body.email,
+        tenantId: body.tenantId,
+        projectId: body.projectId,
+        roleId: body.roleId,
+        createdBy: identity.subject
+      });
+      if (!invited) return json({ error: "invitation_not_allowed" }, 403);
+      return json({
+        status: "invited", principalId: invited.principalId,
+        tenantId: invited.tenantId, projectId: invited.projectId
+      }, 201);
+    }
+
+    if (pathname === "/auth/mfa/enroll/begin") {
+      if (typeof body.password !== "string") return json({ error: "invalid_request" }, 400);
+      const identity = await authenticate(request);
+      if (!identity) return json({ error: "unauthenticated" }, 401);
+      if (!await requireCsrf(request, identity)) return json({ error: "csrf_denied" }, 403);
+      const reauthenticated = await humanAuthService.reauthenticate({
+        principalId: identity.subject, password: body.password, clientIp: ip
+      });
+      if (!reauthenticated) return json({ error: "reauthentication_required" }, 401);
+      const authContext = trustedMfaContext(identity);
+      if (!authContext) return json({ error: "unauthenticated" }, 401);
+      const enrollment = await mfaService.beginTotpEnrollment({
+        principalId: identity.subject, email: reauthenticated.email, authContext
+      });
+      if (!enrollment) return json({ error: "mfa_enrollment_unavailable" }, 429);
+      return json({ factorId: enrollment.factorId, uri: enrollment.uri });
+    }
+
+    if (pathname === "/auth/mfa/enroll/confirm") {
+      if (typeof body.factorId !== "string" || typeof body.token !== "string" || typeof body.password !== "string") {
+        return json({ error: "invalid_request" }, 400);
+      }
+      const identity = await authenticate(request);
+      if (!identity) return json({ error: "unauthenticated" }, 401);
+      if (!await requireCsrf(request, identity)) return json({ error: "csrf_denied" }, 403);
+      const reauthenticated = await humanAuthService.reauthenticate({
+        principalId: identity.subject, password: body.password, clientIp: ip
+      });
+      if (!reauthenticated) return json({ error: "reauthentication_required" }, 401);
+      const authContext = trustedMfaContext(identity);
+      if (!authContext) return json({ error: "unauthenticated" }, 401);
+      const confirmed = await mfaService.confirmTotpEnrollment({
+        principalId: identity.subject, factorId: body.factorId, token: body.token, authContext
+      });
+      if (!confirmed) return json({ enabled: false }, 400);
+      return json({ enabled: true, reauthenticationRequired: true }, 200, {
+        "set-cookie": identityRuntime.clearSessionCookie()
+      });
+    }
+
+    if (pathname === "/auth/mfa/recovery-codes") {
+      if (typeof body.password !== "string" || typeof body.factorId !== "string" ||
+          (body.count !== undefined && (!Number.isInteger(body.count) || body.count < 8 || body.count > 20))) {
+        return json({ error: "invalid_request" }, 400);
+      }
+      const identity = await authenticate(request);
+      if (!identity) return json({ error: "unauthenticated" }, 401);
+      if (!await requireCsrf(request, identity)) return json({ error: "csrf_denied" }, 403);
+      const reauthenticated = await humanAuthService.reauthenticate({
+        principalId: identity.subject, password: body.password, clientIp: ip
+      });
+      if (!reauthenticated) return json({ error: "reauthentication_required" }, 401);
+      const authContext = trustedMfaContext(identity);
+      if (!authContext) return json({ error: "unauthenticated" }, 401);
+      const codes = await mfaService.generateRecoveryCodes({
+        principalId: identity.subject, factorId: body.factorId, count: body.count ?? 10, authContext
+      });
+      if (!codes) return json({ error: "recovery_codes_unavailable" }, 429);
+      return json({ codes }, 200);
+    }
+
+    if (pathname === "/auth/mfa/disable") {
+      if (typeof body.password !== "string" || typeof body.factorId !== "string") {
+        return json({ error: "invalid_request" }, 400);
+      }
+      const identity = await authenticate(request);
+      if (!identity) return json({ error: "unauthenticated" }, 401);
+      if (!await requireCsrf(request, identity)) return json({ error: "csrf_denied" }, 403);
+      const reauthenticated = await humanAuthService.reauthenticate({
+        principalId: identity.subject, password: body.password, clientIp: ip
+      });
+      if (!reauthenticated) return json({ error: "reauthentication_required" }, 401);
+      const authContext = trustedMfaContext(identity);
+      if (!authContext) return json({ error: "unauthenticated" }, 401);
+      const disabled = await mfaService.disableTotpFactor({
+        principalId: identity.subject, factorId: body.factorId, authContext
+      });
+      if (!disabled) return json({ error: "mfa_policy_required_or_factor_unavailable" }, 409);
+      return json({ disabled: true }, 200, {
+        "set-cookie": identityRuntime.clearSessionCookie()
+      });
+    }
+
+    if (pathname === "/auth/mfa/policy") {
+      if (typeof body.principalId !== "string" || typeof body.required !== "boolean" ||
+          typeof body.tenantId !== "string" || typeof body.projectId !== "string" ||
+          typeof body.password !== "string") {
+        return json({ error: "invalid_request" }, 400);
+      }
+      const identity = await authenticate(request);
+      if (!identity) return json({ error: "unauthenticated" }, 401);
+      if (!await requireCsrf(request, identity)) return json({ error: "csrf_denied" }, 403);
+      const reauthenticated = await humanAuthService.reauthenticate({
+        principalId: identity.subject, password: body.password, clientIp: ip
+      });
+      if (!reauthenticated) return json({ error: "reauthentication_required" }, 401);
+      const allowed = await identityRuntime.authorize({
+        identity, permission: "identity:manage",
+        tenantId: body.tenantId, projectId: body.projectId
+      });
+      if (!allowed) return json({ error: "forbidden" }, 403);
+      const updated = await humanAuthService.setMfaRequired({
+        principalId: body.principalId,
+        required: body.required,
+        updatedBy: identity.subject,
+        tenantId: body.tenantId,
+        projectId: body.projectId
+      });
+      if (!updated) return json({ updated: false }, 409);
+      const headers = body.principalId === identity.subject
+        ? { "set-cookie": identityRuntime.clearSessionCookie() }
+        : {};
+      return json({ updated: true }, 200, headers);
+    }
+
     if (pathname === "/auth/password/reset/request") {
       await humanAuthService.requestPasswordReset({ email: body.email, clientIp: ip });
       return json({ status: "accepted" }, 202);
     }
 
     if (pathname === "/auth/password/reset/complete") {
+      if (typeof body.token !== "string" || typeof body.newPassword !== "string") {
+        return json({ error: "invalid_request" }, 400);
+      }
       const updated = await humanAuthService.completePasswordReset({
         token: body.token, newPassword: body.newPassword, clientIp: ip
       });
@@ -181,6 +354,9 @@ export function createSccIdentityHttpHandler({
     }
 
     if (pathname === "/auth/password/setup") {
+      if (typeof body.token !== "string" || typeof body.newPassword !== "string") {
+        return json({ error: "invalid_request" }, 400);
+      }
       const updated = await humanAuthService.completePasswordSetup({
         token: body.token, newPassword: body.newPassword, clientIp: ip
       });
@@ -188,11 +364,13 @@ export function createSccIdentityHttpHandler({
     }
 
     if (pathname === "/auth/email/verify") {
+      if (typeof body.token !== "string") return json({ error: "invalid_request" }, 400);
       const verified = await humanAuthService.verifyEmail({ token: body.token, clientIp: ip });
       return json({ verified: verified === true }, verified ? 200 : 400);
     }
 
     if (pathname === "/auth/email/verification/resend") {
+      if (typeof body.email !== "string") return json({ status: "accepted" }, 202);
       await humanAuthService.resendEmailVerification({ email: body.email, clientIp: ip });
       return json({ status: "accepted" }, 202);
     }
@@ -218,7 +396,10 @@ export function createSccIdentityHttpHandler({
     }
 
     return json({ error: "not_found" }, 404);
-    } catch {
+    } catch (error) {
+      if (error instanceof TypeError || error instanceof RangeError) {
+        return json({ error: "invalid_request" }, 400);
+      }
       return json({ error: "internal_error" }, 500);
     }
   };
