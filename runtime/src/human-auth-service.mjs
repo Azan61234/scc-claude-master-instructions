@@ -118,17 +118,15 @@ export function createHumanAuthService({
 
   async function withinLimit(action, identity, clientIp, accountLimit, ipLimit, windowMs) {
     try {
+      const ip = validClientIp(clientIp);
       const checks = [
         rateLimiter.consume("auth:" + action + ":account:" + identity, {
           limit: accountLimit, windowMs
+        }),
+        rateLimiter.consume("auth:" + action + ":ip:" + ip, {
+          limit: ipLimit, windowMs
         })
       ];
-      if (clientIp) {
-        const ip = validClientIp(clientIp);
-        checks.push(rateLimiter.consume("auth:" + action + ":ip:" + ip, {
-          limit: ipLimit, windowMs
-        }));
-      }
       const results = await Promise.all(checks);
       return results.every(result => result?.allowed === true);
     } catch {
@@ -220,11 +218,15 @@ export function createHumanAuthService({
           tokenHash: issued.digest, keyId: issued.keyId,
           principalId: user.principalId, expiresAt: issued.expiresAt
         })) {
-          await mailer.sendEmailVerification({
-            to: normalizedEmail,
-            verificationUrl: link("/auth/verify-email", issued.token),
-            expiresAt: issued.expiresAt
-          });
+          try {
+            await mailer.sendEmailVerification({
+              to: normalizedEmail,
+              verificationUrl: link("/auth/verify-email", issued.token),
+              expiresAt: issued.expiresAt
+            });
+          } catch {
+            // Keep the response indistinguishable for existing and unknown accounts.
+          }
         }
       }
       return Object.freeze({ status: "accepted" });
@@ -322,20 +324,29 @@ export function createHumanAuthService({
       if (!active) return Object.freeze({ status: "invalid_credentials" });
 
       let verified = false;
-      if (typeof recoveryCode === "string" && recoveryCode.length > 0) {
-        verified = await mfaService.consumeRecoveryCode({
-          principalId: active.principalId, code: recoveryCode
-        });
-      } else {
-        verified = await mfaService.verifyTotp({
-          principalId: active.principalId, factorId, token
-        });
+      try {
+        if (typeof recoveryCode === "string" && recoveryCode.length > 0) {
+          verified = await mfaService.consumeRecoveryCode({
+            principalId: active.principalId, code: recoveryCode
+          });
+        } else if (typeof factorId === "string" && typeof token === "string") {
+          verified = await mfaService.verifyTotp({
+            principalId: active.principalId, factorId, token
+          });
+        }
+      } catch {
+        verified = false;
       }
       if (!verified) return Object.freeze({ status: "invalid_credentials" });
 
-      const consumed = await store.consumeAuthChallenge({
-        challengeHash: derived.digest, keyId: derived.keyId, now: new Date(now())
-      });
+      let consumed;
+      try {
+        consumed = await store.consumeAuthChallenge({
+          challengeHash: derived.digest, keyId: derived.keyId, now: new Date(now())
+        });
+      } catch {
+        return Object.freeze({ status: "invalid_credentials" });
+      }
       if (!consumed || consumed.principalId !== active.principalId) {
         return Object.freeze({ status: "invalid_credentials" });
       }
