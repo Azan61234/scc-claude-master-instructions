@@ -206,9 +206,12 @@ export function createPostgresIdentityStore({ pool } = {}) {
       return scopedTransaction(pool, { tenantId, projectId }, async (client, scope) => {
         const result = await client.query(
           `SELECT m.tenant_id, m.project_id, m.status AS membership_status,
-                  p.status AS principal_status, rp.permission_id
+                  p.status AS principal_status, t.status AS tenant_status,
+                  pr.status AS project_status, rp.permission_id
              FROM scc_tenant_memberships m
              JOIN scc_principals p ON p.principal_id = m.principal_id
+             JOIN scc_tenants t ON t.tenant_id = m.tenant_id
+             JOIN scc_projects pr ON pr.tenant_id = m.tenant_id AND pr.project_id = m.project_id
              LEFT JOIN scc_role_permissions rp ON rp.role_id = m.role_id
             WHERE m.principal_id = $1
               AND m.tenant_id = $2 AND m.project_id = $3`,
@@ -224,7 +227,10 @@ export function createPostgresIdentityStore({ pool } = {}) {
         return {
           tenantId: first.tenant_id,
           projectId: first.project_id,
-          active: first.membership_status === "active" && first.principal_status === "active",
+          active: first.membership_status === "active" &&
+            first.principal_status === "active" &&
+            first.tenant_status === "active" &&
+            first.project_status === "active",
           permissions: [...new Set(result.rows.map(row => row.permission_id).filter(Boolean))]
         };
       });
