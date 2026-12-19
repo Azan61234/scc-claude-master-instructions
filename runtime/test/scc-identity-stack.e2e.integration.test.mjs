@@ -212,15 +212,29 @@ test("SCC identity end-to-end: invitation, password, MFA, session, reset and wor
       secret, epoch: Math.floor(Date.now() / 1000)
     });
     const confirmEnrollment = await post("/auth/mfa/enroll/confirm", {
-      factorId: enrollment.factorId, token: enrollmentCode
+      factorId: enrollment.factorId, token: enrollmentCode, password: userPassword
     }, { cookie: firstCookie, "x-scc-csrf": firstCsrf });
     assert.equal(confirmEnrollment.status, 200);
     assert.equal((await confirmEnrollment.json()).enabled, true);
     assert.match(confirmEnrollment.headers.get("set-cookie"), /Max-Age=0/);
 
-    const recoveryCodes = await subsystem.mfaService.generateRecoveryCodes({
-      principalId: invitation.principalId, factorId: enrollment.factorId, count: 8
+    const totpLogin = await post("/auth/login", { email: userEmail, password: userPassword });
+    assert.equal(totpLogin.status, 200);
+    const totpChallenge = (await totpLogin.json()).challenge;
+    const loginCode = await subsystem.totp.generateCode({
+      secret, epoch: Math.floor(Date.now() / 1000)
     });
+    const totpCompleted = await post("/auth/mfa/complete", {
+      challenge: totpChallenge, factorId: enrollment.factorId, token: loginCode
+    });
+    assert.equal(totpCompleted.status, 200);
+    const recoverySessionCookie = cookieValue(totpCompleted);
+    const recoverySessionCsrf = await csrf(recoverySessionCookie);
+    const recoveryResponse = await post("/auth/mfa/recovery-codes", {
+      factorId: enrollment.factorId, count: 8, password: userPassword
+    }, { cookie: recoverySessionCookie, "x-scc-csrf": recoverySessionCsrf });
+    assert.equal(recoveryResponse.status, 200);
+    const recoveryCodes = (await recoveryResponse.json()).codes;
     assert.equal(recoveryCodes.length, 8);
     const mfaLogin = await post("/auth/login", { email: userEmail, password: userPassword });
     assert.equal(mfaLogin.status, 200);
