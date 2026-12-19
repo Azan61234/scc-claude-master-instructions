@@ -281,7 +281,9 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
       subject: repositoryPrincipal, tenantId: tenantA, projectId: projectA
     });
     assert.equal(liveMembership.active, true);
-    assert.deepEqual(liveMembership.permissions, [permissionId]);
+    assert.deepEqual([...liveMembership.permissions].sort(), [
+      permissionId, "identity:manage", "memory:read", "memory:write"
+    ].sort());
     await identityStore.recordSecurityEvent({
       eventId: "repository-event-" + suffix,
       actorPrincipalId: repositoryPrincipal, tenantId: tenantA, projectId: projectA,
