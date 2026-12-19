@@ -45,6 +45,21 @@ A model tool-use block is returned as `tool_calls_pending`. It is not automatica
 
 See [Phase 7.5 unified write pipeline](../docs/PHASE_7_5_UNIFIED_WRITE_PIPELINE.md).
 
+## SCC-owned password hashing
+
+- The runtime exposes `createArgon2PasswordHasher` in `src/argon2-password-hasher.mjs`.
+- Install the optional native peer with `npm install argon2@0.45.3`, then pass the imported package module to the adapter.
+- Argon2id is fixed as the only accepted variant. The current baseline is 64 MiB memory, 3 iterations, 4 lanes and a 32-byte output.
+- Benchmark the parameters on the actual deployment hardware and cap concurrent password verifications to prevent memory-exhaustion attacks. Do not expose raw password hashing as an agent tool.
+- CI installs the pinned package and runs a real native hash/verify test in addition to the adapter unit tests.
+
+```js
+import argon2 from "argon2";
+import { createArgon2PasswordHasher } from "./src/argon2-password-hasher.mjs";
+
+const passwordHasher = createArgon2PasswordHasher({ argon2 });
+```
+
 ## Production approvals
 
 - createPostgresApprovalStore provides a tenant/project-scoped durable request, independent decision, one-time consumption and append-only audit lifecycle.
