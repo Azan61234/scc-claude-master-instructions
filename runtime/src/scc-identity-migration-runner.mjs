@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const MIGRATION_FILE = /^(\\d{3})_(scc_[a-z0-9_-]+)\\.sql$/;
+const MIGRATION_FILE = /^(\d{3})_(scc_[a-z0-9_-]+)\.sql$/;
 const LOCK_SQL = "SELECT pg_advisory_lock(hashtextextended('scc-identity-migrations', 0))";
 const UNLOCK_SQL = "SELECT pg_advisory_unlock(hashtextextended('scc-identity-migrations', 0))";
 const CREATE_LEDGER_SQL = [
@@ -26,7 +26,7 @@ function normalizeMigrations(input) {
     const version = String(migration.version ?? "");
     const name = String(migration.name ?? "");
     const sql = migration.sql;
-    if (!/^\\d{3}$/.test(version)) throw new TypeError("migration version must be three digits");
+    if (!/^\d{3}$/.test(version)) throw new TypeError("migration version must be three digits");
     if (!/^scc_[a-z0-9_-]{1,80}$/.test(name)) throw new TypeError("migration name is invalid");
     if (typeof sql !== "string" || !sql.trim()) throw new TypeError("migration SQL is required");
     const checksum = createHash("sha256").update(sql, "utf8").digest("hex");
@@ -45,7 +45,7 @@ function normalizeMigrations(input) {
 
 export function stripSccIdentityMigrationTransaction(sql) {
   if (typeof sql !== "string") throw new TypeError("migration SQL must be a string");
-  const match = /^\\s*BEGIN\\s*;\\s*([\\s\\S]*?)\\s*COMMIT\\s*;\\s*$/i.exec(sql);
+  const match = /^\s*BEGIN\s*;\s*([\s\S]*?)\s*COMMIT\s*;\s*$/i.exec(sql);
   if (!match || !match[1].trim()) {
     throw new Error("SCC identity migration must have one outer BEGIN/COMMIT wrapper");
   }
