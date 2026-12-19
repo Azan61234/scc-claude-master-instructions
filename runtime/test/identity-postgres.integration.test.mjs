@@ -172,7 +172,7 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
 
     assert.equal(await identityStore.revokeSession({
       sessionHash, keyId: "test-session-key-v1"
-    }), true);
+    }), false, "disabling the factor already revoked all sessions in the same transaction");
     assert.equal(await identityStore.findActiveSession({
       sessionHash, keyId: "test-session-key-v1"
     }), null);
