@@ -369,15 +369,20 @@ export function createHumanAuthService({
       });
       if (!active) return Object.freeze({ status: "invalid_credentials" });
 
+      const authContext = Object.freeze({
+        type: "scc_mfa_login_challenge",
+        challengeHash: derived.digest,
+        keyId: derived.keyId
+      });
       let verified = false;
       try {
         if (typeof recoveryCode === "string" && recoveryCode.length > 0) {
           verified = await mfaService.consumeRecoveryCode({
-            principalId: active.principalId, code: recoveryCode
+            principalId: active.principalId, code: recoveryCode, authContext
           });
         } else if (typeof factorId === "string" && typeof token === "string") {
           verified = await mfaService.verifyTotp({
-            principalId: active.principalId, factorId, token
+            principalId: active.principalId, factorId, token, authContext
           });
         }
       } catch {
