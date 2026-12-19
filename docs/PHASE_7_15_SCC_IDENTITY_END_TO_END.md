@@ -2,7 +2,7 @@
 
 ## Verified in CI
 
-A single end-to-end integration test now composes the real SCC identity subsystem against disposable PostgreSQL and Redis services with the pinned Argon2id and otplib Node crypto implementations.
+A single end-to-end integration test now composes the real SCC identity subsystem, mounts its Node HTTP adapter on a local Node server, and exercises browser auth requests over HTTP against disposable PostgreSQL and Redis services with the pinned Argon2id and otplib Node crypto implementations.
 
 The test covers:
 
