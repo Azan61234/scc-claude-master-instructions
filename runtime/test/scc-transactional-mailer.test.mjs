@@ -67,7 +67,7 @@ test("mailer escapes HTML and rejects unsafe URLs or invalid recipients", async 
     verificationUrl: "https://sapphire-cc.com/verify?token=abc&next=home",
     expiresAt: expiry
   });
-  assert.match(f.messages[0].html, /&lt;img src=x onerror=alert(1)&gt;/);
+  assert.match(f.messages[0].html, /&lt;img src=x onerror=alert[(]1[)]&gt;/);
   assert.match(f.messages[0].html, /token=abc&amp;next=home/);
   await assert.rejects(f.mailer.sendPasswordReset({
     to: "not-an-email", resetUrl: "https://sapphire-cc.com/reset", expiresAt: expiry
