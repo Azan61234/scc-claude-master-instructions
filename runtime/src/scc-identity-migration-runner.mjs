@@ -111,6 +111,17 @@ export async function applySccIdentityMigrations({ pool, migrations } = {}) {
       appliedByVersion.set(version, true);
     }
 
+    let foundUnappliedMigration = false;
+    for (const migration of normalized) {
+      if (appliedByVersion.has(migration.version)) {
+        if (foundUnappliedMigration) {
+          throw new Error("SCC identity migration ledger is not a contiguous prefix; refusing out-of-order recovery");
+        }
+      } else {
+        foundUnappliedMigration = true;
+      }
+    }
+
     const appliedVersions = [];
     const skippedVersions = [];
     for (const migration of normalized) {
