@@ -96,10 +96,12 @@ export function createSccTransactionalMailer({
         to,
         subject: "Your SCC workspace invitation",
         heading: "You are invited to SCC",
-        intro: "Your SCC account has been created. Set your password and verify your email to activate access.",
+        intro: verificationUrl
+          ? "Your SCC account has been created. Set your password and verify your email to activate access."
+          : "Your SCC account is ready. Set your password to finish activating access.",
         actionLabel: "Set your password",
         actionUrl: setupUrl,
-        secondaryAction: { label: "Verify your email", url: verificationUrl },
+        secondaryAction: verificationUrl ? { label: "Verify your email", url: verificationUrl } : undefined,
         expiresAt
       });
     },

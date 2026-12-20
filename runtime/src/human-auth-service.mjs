@@ -187,9 +187,9 @@ export function createHumanAuthService({
     /** Project invitation; PostgreSQL rechecks the inviter's permission and role scope. */
     async inviteUser({ email, tenantId, projectId, roleId, createdBy } = {}) {
       const normalizedEmail = normalizeEmail(email);
-      const principal = requiredText(randomUUIDImpl(), "generated principalId", 128);
+      const requestedPrincipal = requiredText(randomUUIDImpl(), "generated principalId", 128);
       const created = await store.createInvitedHuman({
-        principalId: principal,
+        principalId: requestedPrincipal,
         email: normalizedEmail,
         tenantId,
         projectId,
@@ -197,31 +197,34 @@ export function createHumanAuthService({
         createdBy
       });
       if (!created) return null;
+      const principalId = created.principalId;
+      const setup = await issueToken(keyIds.setup, 24 * 60 * 60 * 1000);
+      const setupStored = await store.createPasswordSetupToken({
+        tokenHash: setup.digest, keyId: setup.keyId,
+        principalId, expiresAt: setup.expiresAt
+      });
+      if (!setupStored) throw new Error("Unable to persist password setup token");
 
-      const [setup, verification] = await Promise.all([
-        issueToken(keyIds.setup, 24 * 60 * 60 * 1000),
-        issueToken(keyIds.email, 24 * 60 * 60 * 1000)
-      ]);
-      const [setupStored, verificationStored] = await Promise.all([
-        store.createPasswordSetupToken({
-          tokenHash: setup.digest, keyId: setup.keyId,
-          principalId: principal, expiresAt: setup.expiresAt
-        }),
-        store.createEmailVerificationToken({
+      let verificationUrl;
+      if (created.emailVerified !== true) {
+        const verification = await issueToken(keyIds.email, 24 * 60 * 60 * 1000);
+        const verificationStored = await store.createEmailVerificationToken({
           tokenHash: verification.digest, keyId: verification.keyId,
-          principalId: principal, expiresAt: verification.expiresAt
-        })
-      ]);
-      if (!setupStored || !verificationStored) throw new Error("Unable to persist invitation tokens");
+          principalId, expiresAt: verification.expiresAt
+        });
+        if (!verificationStored) throw new Error("Unable to persist email verification token");
+        verificationUrl = link("/auth/verify-email", verification.token);
+      }
       await mailer.sendInvitation({
         to: normalizedEmail,
         setupUrl: link("/auth/setup-password", setup.token),
-        verificationUrl: link("/auth/verify-email", verification.token),
+        verificationUrl,
         expiresAt: setup.expiresAt
       });
       return Object.freeze({
-        principalId: principal, email: normalizedEmail,
-        tenantId, projectId, roleId, status: "invited"
+        principalId, email: normalizedEmail,
+        tenantId, projectId, roleId,
+        status: created.reused ? "invitation_resent" : "invited"
       });
     },
 
