@@ -198,7 +198,7 @@ export function createSccIdentitySubsystem({
       "scc_tenant_memberships", "scc_auth_sessions",
       "scc_password_reset_tokens", "scc_email_verification_tokens",
       "scc_mfa_factors", "scc_mfa_recovery_codes", "scc_service_identities",
-      "scc_service_credentials", "scc_security_audit_events", "scc_auth_challenges"
+      "scc_service_credentials", "scc_security_audit_events", "scc_auth_challenges", "scc_schema_migrations"
     ];
     const schemaProbe = await pool.query(
       `SELECT ${requiredIdentityTables.map(table =>
