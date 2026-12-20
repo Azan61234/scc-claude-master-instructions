@@ -42,6 +42,19 @@ test("invitation email includes separate setup and verification links", async ()
   assert.equal(message.headers["X-Auto-Response-Suppress"], "All");
 });
 
+
+test("invitation email omits the verification action for an already verified address", async () => {
+  const f = fixture();
+  await f.mailer.sendInvitation({
+    to: "user@example.test",
+    setupUrl: "https://sapphire-cc.com/auth/setup-password?token=opaque-setup",
+    expiresAt: expiry
+  });
+  assert.match(f.messages[0].text, /Set your password to finish activating access/);
+  assert.doesNotMatch(f.messages[0].text, /Verify your email/);
+  assert.doesNotMatch(f.messages[0].html, /Verify your email/);
+});
+
 test("verification and password reset emails use HTTPS action links and expiry", async () => {
   const f = fixture();
   await f.mailer.sendEmailVerification({

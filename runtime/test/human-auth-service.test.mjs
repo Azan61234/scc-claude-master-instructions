@@ -10,6 +10,7 @@ function fixture({ denyRateLimit = false, rateLimitUnavailable = false } = {}) {
   const sent = [];
   const limiterCalls = [];
   let random = 0;
+  let failInvitationOnce = false;
   const hash = password => "$argon2id$" + createHash("sha256").update(password).digest("hex");
   const passwordHasher = {
     async hash(password) { return hash(password); },
@@ -17,12 +18,22 @@ function fixture({ denyRateLimit = false, rateLimitUnavailable = false } = {}) {
   };
   const store = {
     async createInvitedHuman({ principalId, email, tenantId, projectId, roleId, createdBy }) {
-      if (users.has(email) || !tenantId || !projectId || !roleId || !createdBy) return null;
+      if (!tenantId || !projectId || !roleId || !createdBy) return null;
+      const existing = users.get(email);
+      if (existing) {
+        if (existing.passwordHash || existing.tenantId !== tenantId ||
+            existing.projectId !== projectId || existing.roleId !== roleId ||
+            existing.status !== "active") return null;
+        return {
+          principalId: existing.principalId, email, tenantId, projectId, roleId,
+          status: "invited", emailVerified: Boolean(existing.emailVerifiedAt), reused: true
+        };
+      }
       users.set(email, {
         principalId, email, passwordHash: null, mfaRequired: false,
         tenantId, projectId, roleId, status: "active", emailVerifiedAt: null
       });
-      return { principalId, email, tenantId, projectId, roleId, status: "invited" };
+      return { principalId, email, tenantId, projectId, roleId, status: "invited", emailVerified: false, reused: false };
     },
     async findHumanByEmail(email) { return users.get(email) ?? null; },
     async findHumanByPrincipalId({ principalId }) {
@@ -104,8 +115,12 @@ function fixture({ denyRateLimit = false, rateLimitUnavailable = false } = {}) {
       return { allowed: !denyRateLimit };
     }
   };
+  
   const mailer = {
-    async sendInvitation(input) { sent.push({ type: "invitation", ...input }); },
+    async sendInvitation(input) {
+      if (failInvitationOnce) { failInvitationOnce = false; throw new Error("mail unavailable"); }
+      sent.push({ type: "invitation", ...input });
+    },
     async sendEmailVerification(input) { sent.push({ type: "verification", ...input }); },
     async sendPasswordReset(input) { sent.push({ type: "reset", ...input }); }
   };
@@ -135,8 +150,30 @@ function fixture({ denyRateLimit = false, rateLimitUnavailable = false } = {}) {
     passwordHash: hash("correct horse battery staple"),
     mfaRequired: false, status: "active", emailVerifiedAt: null
   });
-  return { service, users, tokens, challenges, sent, limiterCalls, passwordHasher, mfaCalls };
+  return { service, users, tokens, challenges, sent, limiterCalls, passwordHasher, mfaCalls,
+    failInvitationOnce() { failInvitationOnce = true; } };
 }
+
+
+test("invitation delivery can be retried idempotently without creating a duplicate human", async () => {
+  const f = fixture();
+  const email = "retry.invite@example.test";
+  const originalUserCount = f.users.size;
+  f.failInvitationOnce();
+  await assert.rejects(f.service.inviteUser({
+    email, tenantId: "tenant-a", projectId: "project-a",
+    roleId: "role-member", createdBy: "human-admin"
+  }), /mail unavailable/);
+  const firstPrincipal = f.users.get(email).principalId;
+  const resent = await f.service.inviteUser({
+    email, tenantId: "tenant-a", projectId: "project-a",
+    roleId: "role-member", createdBy: "human-admin"
+  });
+  assert.equal(resent.principalId, firstPrincipal);
+  assert.equal(resent.status, "invitation_resent");
+  assert.equal(f.users.size, originalUserCount + 1);
+  assert.equal(f.sent.filter(message => message.type === "invitation").length, 1);
+});
 
 test("invitation creates an unprivileged account and sends separate setup and verification links", async () => {
   const f = fixture();
