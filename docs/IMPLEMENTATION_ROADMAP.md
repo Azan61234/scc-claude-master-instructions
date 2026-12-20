@@ -94,9 +94,14 @@
 - [x] Durable approval request/decision/consumption lifecycle with separation of duties, exact payload binding, one-time use, tenant RLS and append-only audit.
 - [x] Unified write dispatch binds durable approval to the active fenced task and side-effect ledger; raw write adapters are hidden from public registry lookup and denied pre-execution claims are safely released.
 - [x] Reusable authenticated identity boundary with opaque session contexts, per-decision session revalidation, live tenant/project membership and permission checks, and fail-closed approval-store adapter.
-- [ ] Wire the identity boundary to SCC's selected identity provider and authoritative membership store; test real revocation and role changes.
+- [x] Add SCC-owned identity schema foundation: principals, human users, tenants/projects, roles/permissions, memberships, session/token verifiers, encrypted MFA-factor metadata, service credentials, append-only security audit and forced tenant/project RLS; add PostgreSQL integration coverage. See [Phase 7.7](PHASE_7_7_SCC_IDENTITY_DATA_FOUNDATION.md).
+- [x] Add PostgreSQL identity repository, keyed opaque session tokens, host-only secure cookie builder, session issue/authenticate/revoke runtime and live tenant/project permission resolution; verify session revocation, previous-key rotation and RLS in unit/PostgreSQL integration tests.
+- [x] Add maintained Argon2id password-hasher adapter, allowlisted SCC secret-manager keyring, AES-256-GCM TOTP seed encryption, pinned otplib provider, TOTP enrollment/verification, replay protection, one-time recovery codes and atomic MFA disable/session revocation; all covered by unit and PostgreSQL integration tests.
+- [x] Add atomic Redis fixed-window rate limiter and require fail-closed distributed throttling for TOTP enrollment, verification, recovery-code use/issuance and factor disable.
+- [x] Require trusted-context authorization for every MFA operation and recent reauthentication for enrollment, recovery-code issuance and factor disable; cover denied/missing context in unit tests and real PostgreSQL integration flow.
+- [ ] Implement human login/registration/invitation, email verification/reset delivery, strict Origin/CSRF middleware, password-login/IP throttling, mandatory privileged-user MFA policy, service-credential lifecycle, production secret-manager configuration and end-to-end account recovery tests.
 - [ ] Add approval UX, notifications, escalation and reviewed break-glass policy.
-- [ ] Provider-specific adapters and downstream business-contract tests for each production write workflow.
+- [ ] External-service adapters and downstream business-contract tests for each production write workflow.
 - [ ] Production secret-manager integration, credential rotation and least-privilege review.
 - [x] Bounded-cardinality Prometheus text exporter for the fixed runtime counters/gauges; no dynamic labels or tenant/task identifiers.
 - [x] Framework-neutral `/metrics` handler requiring an injected fail-closed monitoring authorization check.
