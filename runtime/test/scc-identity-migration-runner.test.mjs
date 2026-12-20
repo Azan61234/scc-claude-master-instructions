@@ -112,6 +112,23 @@ test("fails closed on migration checksum drift or unknown database versions", as
   assert.equal(unknown.released, true);
 });
 
+test("fails closed when the migration ledger contains a later version but omits an earlier one", async () => {
+  const migrations = await loadSccIdentityMigrations();
+  const fake = fakePool({
+    applied: [{
+      migration_version: migrations[1].version,
+      migration_name: migrations[1].name,
+      checksum: migrations[1].checksum
+    }]
+  });
+  await assert.rejects(
+    applySccIdentityMigrations({ pool: fake.pool, migrations }),
+    /not a contiguous prefix/
+  );
+  assert.equal(fake.queries.filter(item => item.sql === "BEGIN").length, 0);
+  assert.equal(fake.released, true);
+});
+
 test("rolls back a failed migration and never records its version", async () => {
   const fake = fakePool({ failOnSql: "SELECT FAIL" });
   await assert.rejects(
