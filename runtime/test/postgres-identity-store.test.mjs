@@ -143,6 +143,28 @@ test("membership resolution returns inactive when no scoped membership exists", 
   });
 });
 
+test("MFA policy and one-time login challenge repository methods are scoped", async () => {
+  const pool = fakePool({ rows: [{ principal_id: "human-1" }], rowCount: 1 });
+  const store = createPostgresIdentityStore({ pool });
+  assert.equal(await store.setMfaRequired({
+    principalId: "human-1", required: true
+  }), true);
+  assert.match(pool.calls[0].sql, /mfa_required = \$2/);
+  assert.match(pool.calls[0].sql, /verified_at IS NOT NULL AND f\.disabled_at IS NULL/);
+  assert.equal(await store.createAuthChallenge({
+    challengeHash: digest, keyId: "challenge-v1",
+    principalId: "human-1", expiresAt: new Date(Date.now() + 60_000)
+  }), true);
+  assert.match(pool.calls[1].sql, /u\.mfa_required = TRUE/);
+  assert.equal((await store.findActiveAuthChallenge({
+    challengeHash: digest, keyId: "challenge-v1"
+  })).principalId, "human-1");
+  assert.equal((await store.consumeAuthChallenge({
+    challengeHash: digest, keyId: "challenge-v1"
+  })).principalId, "human-1");
+  assert.match(pool.calls.at(-1).sql, /consumed_at IS NULL/);
+});
+
 test("email verification token consumption is transactional and single-use", async () => {
   const pool = fakePool({ rows: [{ principal_id: "human-1" }], rowCount: 1 });
   const store = createPostgresIdentityStore({ pool });
