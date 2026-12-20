@@ -7,6 +7,7 @@
 - Every cryptographic purpose has a distinct key ID and allowlisted secret name. Startup preflight loads all configured key versions and rejects duplicate key material across purposes/versions.
 - The configured public origin must appear in the exact browser Origin allowlist.
 - preflight verifies PostgreSQL, Redis, secret material, Argon2id hashing/policy, TOTP AES-256-GCM encrypt/decrypt and (when supported) mail transport verification.
+- MFA authorization revalidates the live opaque session credential through the identity runtime or checks the active PostgreSQL password-verified login challenge; enrollment, recovery-code issuance and factor disable also require the handler-derived recent-password context. Raw session verifiers remain server-side and are never returned to the browser.
 - The factory returns Fetch and Node handlers plus service objects. It does not read .env files, create cloud resources, bind a port, start a listener or invent credentials.
 
 ## Startup use
