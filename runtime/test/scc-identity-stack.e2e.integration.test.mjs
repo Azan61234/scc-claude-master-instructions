@@ -2,12 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { createClient } from "redis";
 import { getIntegrationTestConfig } from "./integration-test-config.mjs";
 import { createSccIdentitySubsystem } from "../src/scc-identity-subsystem.mjs";
+import { applySccIdentityMigrations, loadSccIdentityMigrations } from "../src/scc-identity-migration-runner.mjs";
 
 const config = getIntegrationTestConfig({ requireRedis: true });
 
@@ -57,9 +55,7 @@ test("SCC identity end-to-end: invitation, password, MFA, session, reset and wor
   try {
     const database = await admin.query("SELECT current_database() AS name");
     assert.equal(database.rows[0].name, "scc_test");
-    const here = dirname(fileURLToPath(import.meta.url));
-    await admin.query(await readFile(resolve(here, "../migrations/010_scc_identity_core.sql"), "utf8"));
-    await admin.query(await readFile(resolve(here, "../migrations/011_scc_auth_challenges.sql"), "utf8"));
+    await applySccIdentityMigrations({ pool: admin, migrations: await loadSccIdentityMigrations() });
 
     await admin.query(`DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'scc_runtime_test') THEN

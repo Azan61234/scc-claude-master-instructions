@@ -1,8 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { getIntegrationTestConfig } from "./integration-test-config.mjs";
 import { createPostgresIdentityStore } from "../src/postgres-identity-store.mjs";
@@ -10,6 +7,7 @@ import { createMfaService } from "../src/mfa-service.mjs";
 import { createTotpProvider } from "../src/totp-provider.mjs";
 import { createTotpSecretCipher } from "../src/totp-secret-cipher.mjs";
 import { createOpaqueToken } from "../src/opaque-token.mjs";
+import { applySccIdentityMigrations, loadSccIdentityMigrations } from "../src/scc-identity-migration-runner.mjs";
 
 const config = getIntegrationTestConfig();
 
@@ -23,11 +21,7 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
     const database = await admin.query("SELECT current_database() AS name");
     assert.equal(database.rows[0].name, "scc_test", "identity integration tests require disposable scc_test");
 
-    const here = dirname(fileURLToPath(import.meta.url));
-    const migration = await readFile(resolve(here, "../migrations/010_scc_identity_core.sql"), "utf8");
-    const challengeMigration = await readFile(resolve(here, "../migrations/011_scc_auth_challenges.sql"), "utf8");
-    await admin.query(migration);
-    await admin.query(challengeMigration);
+    await applySccIdentityMigrations({ pool: admin, migrations: await loadSccIdentityMigrations() });
 
     await admin.query(`DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'scc_runtime_test') THEN
