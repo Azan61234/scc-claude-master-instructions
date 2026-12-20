@@ -1,6 +1,13 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { createOpaqueToken, deriveOpaqueTokenDigest } from "./opaque-token.mjs";
+
+function requiredText(value, name, max = 128) {
+  if (typeof value !== "string" || value.trim().length < 1 || value.length > max) {
+    throw new TypeError(name + " is required");
+  }
+  return value.trim();
+}
 
 function normalizeEmail(value) {
   if (typeof value !== "string" || value.trim().length < 3 || value.length > 320) {
@@ -55,10 +62,12 @@ export function createHumanAuthService({
   passwordSetupKeyId,
   challengeKeyId,
   now = Date.now,
-  randomBytesImpl = randomBytes
+  randomBytesImpl = randomBytes,
+  randomUUIDImpl = randomUUID
 } = {}) {
   const requiredStoreMethods = [
-    "createHumanIdentity", "findHumanByEmail",
+    "createInvitedHuman", "findHumanByEmail", "findHumanByPrincipalId",
+    "setMfaRequiredForProject",
     "createEmailVerificationToken", "consumeEmailVerificationToken",
     "createPasswordResetToken", "createPasswordSetupToken",
     "findActivePasswordResetToken", "consumePasswordResetToken", "createAuthChallenge",
@@ -108,8 +117,9 @@ export function createHumanAuthService({
       throw new TypeError(name + " key ID is required");
     }
   }
-  if (typeof now !== "function" || typeof randomBytesImpl !== "function") {
-    throw new TypeError("now and randomBytesImpl must be functions");
+  if (typeof now !== "function" || typeof randomBytesImpl !== "function" ||
+      typeof randomUUIDImpl !== "function") {
+    throw new TypeError("now and random generators must be functions");
   }
 
   const dummyHashPromise = Promise.resolve().then(() =>
@@ -174,16 +184,17 @@ export function createHumanAuthService({
   }
 
   return Object.freeze({
-    /** Admin-authorized invitation; caller must check identity:invite permission. */
-    async inviteUser({ principalId, email } = {}) {
-      const principal = typeof principalId === "string" ? principalId.trim() : "";
-      if (!principal || principal.length > 128) throw new TypeError("principalId is required");
+    /** Project invitation; PostgreSQL rechecks the inviter's permission and role scope. */
+    async inviteUser({ email, tenantId, projectId, roleId, createdBy } = {}) {
       const normalizedEmail = normalizeEmail(email);
-      const created = await store.createHumanIdentity({
+      const principal = requiredText(randomUUIDImpl(), "generated principalId", 128);
+      const created = await store.createInvitedHuman({
         principalId: principal,
         email: normalizedEmail,
-        passwordHash: null,
-        mfaRequired: false
+        tenantId,
+        projectId,
+        roleId,
+        createdBy
       });
       if (!created) return null;
 
@@ -208,7 +219,10 @@ export function createHumanAuthService({
         verificationUrl: link("/auth/verify-email", verification.token),
         expiresAt: setup.expiresAt
       });
-      return Object.freeze({ principalId: principal, email: normalizedEmail, status: "invited" });
+      return Object.freeze({
+        principalId: principal, email: normalizedEmail,
+        tenantId, projectId, roleId, status: "invited"
+      });
     },
 
     async resendEmailVerification({ email, clientIp } = {}) {
@@ -278,6 +292,32 @@ export function createHumanAuthService({
 
     async completePasswordReset({ token, newPassword, clientIp } = {}) {
       return completePasswordToken(token, newPassword, clientIp, [keyIds.reset]);
+    },
+
+    async reauthenticate({ principalId, password, clientIp } = {}) {
+      let principal;
+      try { principal = requiredText(principalId, "principalId", 128); } catch { return null; }
+      if (typeof password !== "string" || Buffer.byteLength(password, "utf8") > 1024) return null;
+      if (!await withinLimit("reauthenticate", principal, clientIp, 5, 10, 5 * 60 * 1000)) return null;
+      let user = null;
+      try { user = await store.findHumanByPrincipalId({ principalId: principal }); } catch { return null; }
+      const dummyHash = await dummyHashPromise;
+      let matches = false;
+      try {
+        matches = await passwordHasher.verify(user?.passwordHash ?? dummyHash, password);
+      } catch {
+        matches = false;
+      }
+      if (!user || user.status !== "active" || !user.emailVerifiedAt ||
+          !user.passwordHash || !matches) return null;
+      return Object.freeze({ principalId: user.principalId, email: user.email });
+    },
+
+    async setMfaRequired({ principalId, required, updatedBy, tenantId, projectId } = {}) {
+      return store.setMfaRequiredForProject({
+        principalId, required, updatedBy, tenantId, projectId,
+        updatedAt: new Date(now())
+      });
     },
 
     async login({ email, password, clientIp } = {}) {
