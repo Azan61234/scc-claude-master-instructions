@@ -40,7 +40,8 @@
 - [x] Append-only revisions with conflict flags and supersession links.
 - [x] Deterministic evaluation runner with versioned suites, assertions and bounded execution.
 - [x] PostgreSQL reference migration and production-adapter security requirements.
-- [ ] Implement and integration-test the production PostgreSQL adapter with authenticated tenant context and row-level security.
+- [x] Add an authenticated memory-service wrapper that derives tenant/project scope from trusted server-side identity context and checks live `memory:read` / `memory:write` permissions on every operation.
+- [x] Integration-test the PostgreSQL memory adapter with authenticated tenant/project scope, RLS under a non-owner non-superuser `NOBYPASSRLS` role, cross-scope isolation, live permission removal and session revocation.
 - [ ] Add retention/deletion, encryption, backup/restore and audit workflows.
 - [ ] Add human-reviewed golden datasets, model-specific graders and cost-per-success reporting.
 
@@ -92,11 +93,14 @@
 - [x] Stripe API v1 reference adapter with fixed host/path, stable provider idempotency key and conservative retention guard.
 - [x] Durable approval request/decision/consumption lifecycle with separation of duties, exact payload binding, one-time use, tenant RLS and append-only audit.
 - [x] Unified write dispatch binds durable approval to the active fenced task and side-effect ledger; raw write adapters are hidden from public registry lookup and denied pre-execution claims are safely released.
-- [ ] Connect approval authorization to SCC's authenticated identity and tenant-membership service; test real revocation and role changes.
+- [x] Reusable authenticated identity boundary with opaque session contexts, per-decision session revalidation, live tenant/project membership and permission checks, and fail-closed approval-store adapter.
+- [ ] Wire the identity boundary to SCC's selected identity provider and authoritative membership store; test real revocation and role changes.
 - [ ] Add approval UX, notifications, escalation and reviewed break-glass policy.
 - [ ] Provider-specific adapters and downstream business-contract tests for each production write workflow.
 - [ ] Production secret-manager integration, credential rotation and least-privilege review.
-- [ ] Queue/worker/outbox metrics export, alert thresholds, SLO baselines and incident runbooks.
+- [x] Bounded-cardinality Prometheus text exporter for the fixed runtime counters/gauges; no dynamic labels or tenant/task identifiers.
+- [x] Framework-neutral `/metrics` handler requiring an injected fail-closed monitoring authorization check.
+- [ ] Production monitoring identity integration, alert thresholds, measured SLO baselines and incident runbooks.
 - [ ] Backup/restore and disaster-recovery drills; production topology/failover validation.
 - [ ] Controlled rollout, pause/kill switch, rollback and access/retention reviews.
 
