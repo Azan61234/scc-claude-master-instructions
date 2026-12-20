@@ -15,6 +15,7 @@ const keyMap = {
 };
 
 function fixture(overrides = {}) {
+  const { missingSchemaTable, ...configOverrides } = overrides;
   const calls = [];
   const pool = {
     async connect() {
@@ -23,7 +24,22 @@ function fixture(overrides = {}) {
         release() {}
       };
     },
-    async query(sql) { calls.push(["pgPool", sql]); if (/scc_auth_sessions|scc_auth_challenges/.test(sql)) return { rows: [], rowCount: 0 }; return { rows: [{ ok: 1 }], rowCount: 1 }; }
+    async query(sql) {
+      calls.push(["pgPool", sql]);
+      if (/to_regclass/.test(sql)) {
+        const tables = [
+          "scc_principals", "scc_human_users", "scc_tenants", "scc_projects",
+          "scc_roles", "scc_permissions", "scc_role_permissions",
+          "scc_tenant_memberships", "scc_auth_sessions",
+          "scc_password_reset_tokens", "scc_email_verification_tokens",
+          "scc_mfa_factors", "scc_mfa_recovery_codes", "scc_service_identities",
+          "scc_service_credentials", "scc_security_audit_events", "scc_auth_challenges"
+        ];
+        return { rows: [Object.fromEntries(tables.map(name => [name, name !== missingSchemaTable]))], rowCount: 1 };
+      }
+      if (/scc_auth_sessions|scc_auth_challenges/.test(sql)) return { rows: [], rowCount: 0 };
+      return { rows: [{ ok: 1 }], rowCount: 1 };
+    }
   };
   const redisClient = {
     async eval(script, options) { calls.push(["redis", script, options]); return 1; }
@@ -64,7 +80,7 @@ function fixture(overrides = {}) {
     passwordSetupKeyId: "setup-v1", challengeKeyId: "challenge-v1",
     totpEncryptionKeyId: "totp-v1", recoveryKeyId: "recovery-v1",
     serviceCredentialKeyId: "service-v1",
-    ...overrides
+    ...configOverrides
   };
   return { config, calls };
 }
@@ -120,6 +136,14 @@ test("composition root rejects forged MFA session and challenge contexts", async
   }), null);
   assert.equal(f.calls.some(x => x[0] === "pgPool" && /scc_auth_sessions/.test(x[1])), true);
   assert.equal(f.calls.some(x => x[0] === "pgPool" && /scc_auth_challenges/.test(x[1])), true);
+});
+
+test("composition preflight rejects an incomplete SCC identity schema", async () => {
+  const missingChallengeMigration = fixture({ missingSchemaTable: "scc_auth_challenges" });
+  await assert.rejects(
+    createSccIdentitySubsystem(missingChallengeMigration.config).preflight(),
+    /SCC identity migrations are incomplete.*scc_auth_challenges/
+  );
 });
 
 test("composition preflight fails closed when PostgreSQL, Redis or mail transport probes fail", async () => {
