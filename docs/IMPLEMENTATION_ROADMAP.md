@@ -100,7 +100,8 @@
 - [x] Add atomic Redis fixed-window rate limiter and require fail-closed distributed throttling for TOTP enrollment, verification, recovery-code use/issuance and factor disable.
 - [x] Require trusted-context authorization for every MFA operation and recent reauthentication for enrollment, recovery-code issuance and factor disable; cover denied/missing context in unit tests and real PostgreSQL integration flow.
 - [x] Implement invitation-only human account creation, one-time password setup/reset and email verification, Argon2id login with dummy-hash verification, account/IP rate limits, MFA login challenges, session issuance/logout and session-bound CSRF/exact-origin guard; verify with PostgreSQL/Redis integration and unit tests.
-- [ ] Wire actual HTTP routes/middleware, trusted proxy IP derivation, SCC mail delivery, mandatory privileged-user MFA administration/recovery, breached-password checks, session rotation/idle timeout, service-credential lifecycle, production secret-manager configuration and end-to-end account recovery tests.
+- [x] Implement project-bound service identities, administrator permission checks, least-privilege scope subset enforcement, opaque expiring credentials, atomic rotation, authentication, exact tenant/project/scope authorization, revocation and disable audit trails.
+- [ ] Wire actual HTTP routes/middleware and worker bearer transport, trusted proxy IP derivation, SCC mail delivery, mandatory privileged-user MFA administration/recovery, breached-password checks, session rotation/idle timeout, production secret-manager configuration, automated credential rotation/alerting and end-to-end account recovery tests.
 - [ ] Add approval UX, notifications, escalation and reviewed break-glass policy.
 - [ ] External-service adapters and downstream business-contract tests for each production write workflow.
 - [ ] Production secret-manager integration, credential rotation and least-privilege review.

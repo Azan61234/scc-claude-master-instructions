@@ -37,10 +37,12 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
     await admin.query("ALTER ROLE scc_runtime_test PASSWORD 'scc_runtime_test' NOSUPERUSER NOBYPASSRLS");
     await admin.query("GRANT USAGE ON SCHEMA public TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_projects, scc_tenant_memberships TO scc_runtime_test");
-    await admin.query("GRANT SELECT, INSERT ON scc_principals, scc_human_users TO scc_runtime_test");
+    await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_principals TO scc_runtime_test");
+    await admin.query("GRANT SELECT, INSERT ON scc_human_users TO scc_runtime_test");
     await admin.query("GRANT UPDATE ON scc_human_users TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_email_verification_tokens, scc_password_reset_tokens TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_auth_challenges TO scc_runtime_test");
+    await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_service_identities, scc_service_credentials TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_auth_sessions TO scc_runtime_test");
     await admin.query("GRANT SELECT ON scc_role_permissions, scc_tenants TO scc_runtime_test");
     await admin.query("GRANT SELECT, INSERT, UPDATE ON scc_mfa_factors, scc_mfa_recovery_codes TO scc_runtime_test");
@@ -109,8 +111,104 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
       [tenantA, projectA, repositoryPrincipal, roleId]
     );
     const permissionId = "identity:read-" + suffix;
-    await admin.query("INSERT INTO scc_permissions (permission_id) VALUES ($1)", [permissionId]);
-    await admin.query("INSERT INTO scc_role_permissions (role_id, permission_id) VALUES ($1, $2)", [roleId, permissionId]);
+    await admin.query(
+      "INSERT INTO scc_permissions (permission_id) VALUES ($1), ('identity:manage'), ('memory:read'), ('memory:write')",
+      [permissionId]
+    );
+    await admin.query(
+      "INSERT INTO scc_role_permissions (role_id, permission_id) VALUES ($1, $2), ($1, 'identity:manage'), ($1, 'memory:read'), ($1, 'memory:write')",
+      [roleId, permissionId]
+    );
+
+    // Service identities are project-bound; credential scopes must be a
+    // subset of the creating human administrator's live project permissions.
+    const servicePrincipal = "service-" + suffix;
+    const serviceIdentity = await identityStore.createServiceIdentity({
+      principalId: servicePrincipal, tenantId: tenantA, projectId: projectA,
+      displayName: "Scoped memory worker", createdBy: repositoryPrincipal
+    });
+    assert.equal(serviceIdentity.projectId, projectA);
+    assert.equal(await identityStore.createServiceIdentity({
+      principalId: "unauthorized-service-" + suffix, tenantId: tenantB,
+      projectId: projectB, displayName: "Out-of-scope worker", createdBy: repositoryPrincipal
+    }), null, "service identity creation must be bound to creator's exact project membership");
+    const serviceKeyring = {
+      async getKey(keyId) {
+        if (keyId === "service-v1") return Buffer.alloc(32, 12);
+        throw new Error("unknown service key");
+      }
+    };
+    const firstCredential = await createOpaqueToken({
+      keyId: "service-v1", keyring: serviceKeyring
+    });
+    const credentialExpiry = new Date(Date.now() + 60 * 60 * 1000);
+    const outOfScopeCredential = await createOpaqueToken({
+      keyId: "service-v1", keyring: serviceKeyring
+    });
+    assert.equal(await identityStore.createServiceCredential({
+      credentialHash: outOfScopeCredential.digest, keyId: outOfScopeCredential.keyId,
+      principalId: servicePrincipal, createdBy: repositoryPrincipal,
+      scopes: ["ungranted:scope"], expiresAt: credentialExpiry
+    }), null, "service scopes cannot exceed the human administrator's project permissions");
+    await assert.rejects(identityStore.createServiceCredential({
+      credentialHash: outOfScopeCredential.digest, keyId: outOfScopeCredential.keyId,
+      principalId: servicePrincipal, createdBy: repositoryPrincipal,
+      scopes: ["identity:manage"], expiresAt: credentialExpiry
+    }), /prohibited service scope/);
+    await assert.rejects(identityStore.createServiceCredential({
+      credentialHash: outOfScopeCredential.digest, keyId: outOfScopeCredential.keyId,
+      principalId: servicePrincipal, createdBy: repositoryPrincipal,
+      scopes: ["identity:invite"], expiresAt: credentialExpiry
+    }), /prohibited service scope/);
+    assert.ok(await identityStore.createServiceCredential({
+      credentialHash: firstCredential.digest, keyId: firstCredential.keyId,
+      principalId: servicePrincipal, createdBy: repositoryPrincipal,
+      scopes: ["memory:read"], expiresAt: credentialExpiry
+    }));
+    assert.equal((await identityStore.findActiveServiceCredential({
+      credentialHash: firstCredential.digest, keyId: firstCredential.keyId
+    })).projectId, projectA);
+    assert.equal(await identityStore.touchServiceCredential({
+      credentialHash: firstCredential.digest, keyId: firstCredential.keyId
+    }), true);
+
+    const rotatedCredential = await createOpaqueToken({
+      keyId: "service-v1", keyring: serviceKeyring
+    });
+    assert.ok(await identityStore.createServiceCredential({
+      credentialHash: rotatedCredential.digest, keyId: rotatedCredential.keyId,
+      principalId: servicePrincipal, createdBy: repositoryPrincipal,
+      scopes: ["memory:read", "memory:write"], expiresAt: credentialExpiry,
+      rotatedFrom: firstCredential.digest
+    }));
+    assert.equal(await identityStore.findActiveServiceCredential({
+      credentialHash: firstCredential.digest, keyId: firstCredential.keyId
+    }), null, "credential rotation must revoke the previous credential");
+    assert.ok(await identityStore.findActiveServiceCredential({
+      credentialHash: rotatedCredential.digest, keyId: rotatedCredential.keyId
+    }));
+    assert.equal(await identityStore.revokeServiceCredential({
+      credentialHash: rotatedCredential.digest, keyId: rotatedCredential.keyId,
+      revokedBy: repositoryPrincipal
+    }), true);
+    assert.equal(await identityStore.findActiveServiceCredential({
+      credentialHash: rotatedCredential.digest, keyId: rotatedCredential.keyId
+    }), null);
+
+    const finalCredential = await createOpaqueToken({
+      keyId: "service-v1", keyring: serviceKeyring
+    });
+    assert.ok(await identityStore.createServiceCredential({
+      credentialHash: finalCredential.digest, keyId: finalCredential.keyId,
+      principalId: servicePrincipal, createdBy: repositoryPrincipal,
+      scopes: ["memory:read"], expiresAt: credentialExpiry
+    }));
+    assert.equal(await identityStore.disableServiceIdentity({
+      principalId: servicePrincipal, disabledBy: repositoryPrincipal
+    }), true);
+    assert.equal(await identityStore.findActiveServiceCredential({
+      credentialHash: finalCredential.digest, keyId: finalCredential.keyId
+    }), null);
 
     // Verify email and password setup/reset tokens are single-use, expire,
     // and revoke sessions atomically when a password changes.
@@ -188,7 +286,9 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
       subject: repositoryPrincipal, tenantId: tenantA, projectId: projectA
     });
     assert.equal(liveMembership.active, true);
-    assert.deepEqual(liveMembership.permissions, [permissionId]);
+    assert.deepEqual([...liveMembership.permissions].sort(), [
+      permissionId, "identity:manage", "memory:read", "memory:write"
+    ].sort());
     await identityStore.recordSecurityEvent({
       eventId: "repository-event-" + suffix,
       actorPrincipalId: repositoryPrincipal, tenantId: tenantA, projectId: projectA,
@@ -335,7 +435,7 @@ test("SCC identity schema enforces tenant RLS and append-only security audit", {
         challengeHash: loginChallenge.digest,
         keyId: loginChallenge.keyId
       }
-    }), true, "a verified password challenge may authorize only its own principal's second factor");
+    }), true, "verified login challenge authorizes only its own principal's second factor");
     const consumedChallenge = await identityStore.consumeAuthChallenge({
       challengeHash: loginChallenge.digest, keyId: loginChallenge.keyId
     });

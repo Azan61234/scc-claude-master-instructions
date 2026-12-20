@@ -152,13 +152,14 @@ CREATE INDEX IF NOT EXISTS idx_scc_mfa_recovery_principal
 CREATE TABLE IF NOT EXISTS scc_service_identities (
   principal_id TEXT PRIMARY KEY REFERENCES scc_principals(principal_id),
   tenant_id TEXT NOT NULL REFERENCES scc_tenants(tenant_id),
+  project_id TEXT NOT NULL,
   display_name TEXT NOT NULL,
   created_by TEXT NOT NULL REFERENCES scc_principals(principal_id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   disabled_at TIMESTAMPTZ NULL,
+  FOREIGN KEY (tenant_id, project_id) REFERENCES scc_projects(tenant_id, project_id),
   CHECK (length(display_name) BETWEEN 1 AND 200)
 );
-
 CREATE TABLE IF NOT EXISTS scc_service_credentials (
   credential_hash CHAR(64) PRIMARY KEY CHECK (credential_hash ~ '^[a-f0-9]{64}$'),
   key_id TEXT NOT NULL,
