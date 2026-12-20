@@ -37,12 +37,18 @@ function validPolicy(policy) {
  * Pass the imported package module; no fallback to scrypt, bcrypt or plaintext
  * is permitted. Parameters are explicit and must be benchmarked on deployment.
  */
-export function createArgon2PasswordHasher({ argon2, policy } = {}) {
+export function createArgon2PasswordHasher({ argon2, policy, maxConcurrent = 2, maxQueue = 32 } = {}) {
   if (!argon2 || typeof argon2.hash !== "function" ||
       typeof argon2.verify !== "function" ||
       typeof argon2.needsRehash !== "function" ||
       typeof argon2.argon2id !== "number") {
     throw new TypeError("A compatible argon2 package module with Argon2id is required");
+  }
+  if (!Number.isInteger(maxConcurrent) || maxConcurrent < 1 || maxConcurrent > 32) {
+    throw new RangeError("maxConcurrent must be between 1 and 32");
+  }
+  if (!Number.isInteger(maxQueue) || maxQueue < 0 || maxQueue > 1024) {
+    throw new RangeError("maxQueue must be between 0 and 1024");
   }
   const parameters = validPolicy(policy);
   const options = Object.freeze({
@@ -53,10 +59,28 @@ export function createArgon2PasswordHasher({ argon2, policy } = {}) {
     hashLength: parameters.hashLength
   });
 
+  let active = 0;
+  const waiting = [];
+  async function runLimited(operation) {
+    if (active >= maxConcurrent) {
+      if (waiting.length >= maxQueue) throw new Error("Argon2 work queue is full");
+      await new Promise(resolve => waiting.push(resolve));
+    } else {
+      active += 1;
+    }
+    try {
+      return await operation();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active -= 1;
+    }
+  }
+
   return Object.freeze({
     async hash(password) {
       const value = validPassword(password);
-      const encoded = await argon2.hash(value, options);
+      const encoded = await runLimited(() => argon2.hash(value, options));
       if (typeof encoded !== "string" || !encoded.startsWith("$argon2id$") || encoded.length > 512) {
         throw new Error("Argon2 provider returned an invalid encoded hash");
       }
@@ -68,7 +92,7 @@ export function createArgon2PasswordHasher({ argon2, policy } = {}) {
       if (typeof encodedHash !== "string" ||
           !encodedHash.startsWith("$argon2id$") || encodedHash.length > 512) return false;
       try {
-        return await argon2.verify(encodedHash, password) === true;
+        return await runLimited(() => argon2.verify(encodedHash, password)) === true;
       } catch {
         return false;
       }
