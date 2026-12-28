@@ -40,8 +40,8 @@ test("missing, pending and incomplete evidence fail closed", () => {
   const result = evaluateDisasterRecoveryReadiness({ evidence });
   assert.equal(result.status, "not_ready");
   assert.deepEqual(result.missing, [
-    "backup_isolation",
     "backup_encryption",
+    "backup_isolation",
     "retention_review"
   ]);
 });
