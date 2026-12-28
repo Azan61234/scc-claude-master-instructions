@@ -37,6 +37,15 @@ test("retirement assertion accepts only a complete zero-reference result", () =>
   ]);
 });
 
+test("aggregated reference counts cannot overflow safe integers", () => {
+  assert.throws(() => evaluateKeyRetirement({
+    keyIds: ["k1"], usage: [
+      { keyId: "k1", purpose: "session", activeCount: Number.MAX_SAFE_INTEGER },
+      { keyId: "k1", purpose: "service", activeCount: 1 }
+    ]
+  }), /exceeds the safe integer range/);
+});
+
 test("malformed, duplicate and out-of-scope inventory rows are rejected", () => {
   assert.throws(() => evaluateKeyRetirement({ keyIds: [], usage: [] }), /between 1 and 32/);
   assert.throws(() => evaluateKeyRetirement({ keyIds: ["k1", "k1"], usage: [] }), /unique/);
