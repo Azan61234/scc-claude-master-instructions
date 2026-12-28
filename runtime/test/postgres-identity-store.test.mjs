@@ -85,12 +85,14 @@ test("active session lookup requires the matching key id and returns no raw cred
   }] });
   const store = createPostgresIdentityStore({ pool });
   const session = await store.findActiveSession({
-    sessionHash: digest, keyId: "session-v2", now: new Date()
+    sessionHash: digest, keyId: "session-v2", now: new Date(), idleTimeoutMs: 60_000
   });
   assert.equal(session.principalId, "human-1");
   assert.equal(session.keyId, "session-v2");
   assert.equal(Object.hasOwn(session, "credential"), false);
-  assert.match(pool.calls[0].sql, /revoked_at IS NULL AND s\.expires_at > \$3/);
+  assert.match(pool.calls[0].sql, /UPDATE scc_auth_sessions AS s/);
+  assert.match(pool.calls[0].sql, /s\.last_seen_at > \$4/);
+  assert.equal(pool.calls[0].values[3].getTime(), pool.calls[0].values[2].getTime() - 60_000);
 });
 
 test("membership resolution binds trusted tenant/project context and deduplicates permissions", async () => {
