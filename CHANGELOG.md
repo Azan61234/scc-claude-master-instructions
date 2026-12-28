@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased — SCC 2.1.0 hybrid orchestration foundation
+- Added an evidence-gated backup and disaster-recovery readiness evaluator covering backup controls, restore/failover outcomes, measured RPO/RTO targets and retention review; actual drills remain deployment-owned.
 - Added an evidence-gated monitoring readiness evaluator for deployment-owned identity, TLS, alert delivery, SLO baseline, incident runbook and access-review evidence; readiness remains subject to human and environment review.
 - Added a bounded runtime alert evaluator for fixed-cardinality metrics with validated rules, immutable decisions and warning/critical aggregation; production thresholds and notification delivery remain deployment-owned.
 - Added an evidence-gated credential-rotation readiness evaluator requiring issuance cutover, zero live identity references and external-consumer review.
