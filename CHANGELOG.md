@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased — SCC 2.1.0 hybrid orchestration foundation
+- Added an evidence-gated credential-rotation readiness evaluator requiring issuance cutover, zero live identity references and external-consumer review.
 - Added an identity key-retirement preflight inventory reporting live references by key version and credential purpose; expired, consumed, revoked and disabled references do not block retirement.
 - Added a fail-closed key-retirement decision helper that aggregates live references and rejects malformed or out-of-scope inventory results.
 - Added configurable human-session idle timeout enforcement with an atomic PostgreSQL check-and-touch query; idle, revoked, expired and inactive-principal sessions fail closed.
@@ -23,4 +24,3 @@
 - Added version metadata and specialist standards for product design, branding, 3D/motion/VFX, international Arabic/RTL SEO and outreach compliance.
 - Clarified that token/cost telemetry and budget alerts require Claude Code, API or an instrumented runtime.
 - Added jurisdiction-aware outreach guardrails and official regulator references.
-- Added project-specific quality, approval and verification expectations.

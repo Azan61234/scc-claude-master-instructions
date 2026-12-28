@@ -102,8 +102,6 @@
 - [x] Implement invitation-only human account creation, one-time password setup/reset and email verification, Argon2id login with dummy-hash verification, account/IP rate limits, MFA login challenges, session issuance/logout and session-bound CSRF/exact-origin guard; verify with PostgreSQL/Redis integration and unit tests.
 - [x] Implement project-bound service identities, administrator permission checks, least-privilege scope subset enforcement, opaque expiring credentials, atomic rotation, authentication, exact tenant/project/scope authorization, revocation and disable audit trails.
 - [x] Add Fetch-compatible SCC login/MFA/logout/password/email routes, exact-Origin enforcement, session-bound CSRF for authenticated writes, JSON body limits, no-store/security headers and host-only cookie delivery; bound Argon2id concurrency and queue.
-- [x] Add project-scoped invitations with permission-subset role assignment, password reauthentication, MFA enrollment/recovery/policy administration, session revocation on MFA policy changes, and strict worker bearer authentication with exact tenant/project/scope checks.
-- [x] Add provider-neutral SCC invitation, email-verification and password-reset templates with escaped HTML/plain-text bodies, HTTPS action links and an injected mail transport; reuse the existing allowlisted secret-provider/keyring boundary.
 - [x] Add a Node http.Server bridge for the Fetch-compatible identity handler, explicit HTTPS public origin, hop-by-hop/Host header stripping, and trusted proxy IP injection with spoofed internal-header removal.
 - [x] Compose the complete SCC identity stack through one injected composition root and fail-closed startup preflight for PostgreSQL, Redis, unique secret versions, Argon2id, TOTP encryption and mail transport verification; require public origin to be allowlisted.
 - [x] Add a full composed-stack end-to-end CI scenario against disposable PostgreSQL/Redis with real Argon2id and otplib Node crypto, covering invitation, password setup/verification, login/session/CSRF, MFA enrollment/recovery, logout, password reset, service identity, exact scope authorization, rotation and revocation.
@@ -112,6 +110,7 @@
 - [x] Enforce configurable human-session idle expiry and atomically refresh `last_seen_at` only when the session is active, absolutely unexpired and within its idle window; reject invalid timeout configuration and test idle expiry.
 - [x] Add a PostgreSQL live key-usage inventory across human sessions, password/email tokens, MFA recovery codes, service credentials and active MFA encryption factors; require zero live references before retiring a key version. See [Phase 7.19](PHASE_7_19_CREDENTIAL_ROTATION.md).
 - [x] Add a fail-closed key-retirement decision gate that aggregates the Phase 7.19 inventory, rejects malformed/out-of-scope results and blocks retirement while any identity reference remains. See [Phase 7.20](PHASE_7_20_KEY_RETIREMENT_GUARD.md).
+- [x] Add an evidence-gated credential-rotation readiness evaluator requiring issuance cutover, zero live identity references and external-consumer review. See [Phase 7.21](PHASE_7_21_CREDENTIAL_ROTATION_READINESS.md).
 - [ ] Mount the composed Node handler on the real SCC HTTPS server and bearer guard in worker transports; configure trusted proxy allowlist and an approved SCC SMTP/mail gateway (sender domain, SPF/DKIM/DMARC, bounces/complaints and monitoring), secure one-time credential handoff, breached-password screening, periodic session-token rotation, production secret-manager configuration, automated credential rotation/alerting and deployment-specific smoke tests.
 - [x] Configure human-session idle expiry and atomic activity refresh; see [Phase 7.18](PHASE_7_18_SCC_SESSION_LIFECYCLE.md).
 - [ ] Add approval UX, notifications, escalation and reviewed break-glass policy.
@@ -128,4 +127,3 @@
 ## Prioritisation rule
 
 Prioritise by user value, risk reduction, reuse, evidence strength and implementation cost. Do not build a dashboard, vector database, agent swarm or 1,000-role catalogue before workflows and evaluations prove their value.
-- [x] Make pending project invitations safely retryable: reuse only the matching active project membership, rotate one-time tokens, skip redundant email verification, and audit resends.
