@@ -517,20 +517,28 @@ export function createPostgresIdentityStore({ pool } = {}) {
       return { sessionHash: digest, principalId: principal, expiresAt: expiry };
     },
 
-    async findActiveSession({ sessionHash, keyId, now = new Date() } = {}) {
+    async findActiveSession({ sessionHash, keyId, now = new Date(), idleTimeoutMs = 30 * 60 * 1000 } = {}) {
       const digest = validDigest(sessionHash, "sessionHash");
       const key = requiredText(keyId, "keyId", 128);
       const at = validDate(now, "now");
+      if (!Number.isInteger(idleTimeoutMs) || idleTimeoutMs < 60_000 || idleTimeoutMs > 24 * 60 * 60 * 1000) {
+        throw new RangeError("idleTimeoutMs must be between one minute and 24 hours");
+      }
+      const idleCutoff = new Date(at.getTime() - idleTimeoutMs);
+      // Validate idle/absolute expiry and refresh last_seen_at atomically. This
+      // avoids a separate read-then-touch race with concurrent revocation.
       const result = await pool.query(
-        `SELECT s.session_hash, s.key_id, s.principal_id, s.created_at,
-                s.last_seen_at, s.expires_at, s.rotated_from
-           FROM scc_auth_sessions s
-           JOIN scc_principals p ON p.principal_id = s.principal_id
+        `UPDATE scc_auth_sessions AS s
+            SET last_seen_at = $3
+           FROM scc_principals AS p
           WHERE s.session_hash = $1 AND s.key_id = $2
+            AND s.principal_id = p.principal_id
             AND s.revoked_at IS NULL AND s.expires_at > $3
+            AND s.last_seen_at > $4
             AND p.status = 'active'
-          LIMIT 1`,
-        [digest, key, at]
+          RETURNING s.session_hash, s.key_id, s.principal_id, s.created_at,
+                    s.last_seen_at, s.expires_at, s.rotated_from`,
+        [digest, key, at, idleCutoff]
       );
       const row = result.rows[0];
       if (!row) return null;
