@@ -120,6 +120,7 @@
 - [x] Framework-neutral `/metrics` handler requiring an injected fail-closed monitoring authorization check.
 - [x] Add a bounded runtime alert evaluator for allowlisted counters/gauges, validated threshold rules, immutable decisions and aggregate severity; keep thresholds deployment-measured and notifications external. See [Phase 7.22](PHASE_7_22_RUNTIME_ALERT_EVALUATION.md).
 - [x] Add an evidence-gated monitoring readiness contract for monitoring identity, TLS transport, alert delivery, measured SLO baseline, incident runbook and access review; no production readiness is inferred from repository checks. See [Phase 7.23](PHASE_7_23_MONITORING_READINESS.md).
+- [x] Add a backup and disaster-recovery evidence contract for backup policy, encryption, isolation, restore tests, measured RPO/RTO, failover validation and retention review; no actual recovery drill or production readiness is inferred. See [Phase 7.24](PHASE_7_24_DISASTER_RECOVERY_READINESS.md).
 - [ ] Complete deployment-specific monitoring identity integration, alert thresholds, measured SLO baselines and incident runbooks.
 - [ ] Backup/restore and disaster-recovery drills; production topology/failover validation.
 - [ ] Controlled rollout, pause/kill switch, rollback and access/retention reviews.
