@@ -24,5 +24,5 @@ The repository intentionally does not guess SCC's production web framework, HTTP
 
 - No production HTTPS server, reverse proxy, worker transport, database, Redis, secret manager or SMTP gateway is connected by CI.
 - No live email is sent and no production credential is provisioned.
-- Breached-password screening, idle session rotation/timeout, automated secret rotation, monitoring alert thresholds, backup/restore drills and disaster-recovery validation remain separate production gates.
+- Breached-password screening, periodic session-token rotation, automated secret rotation, monitoring alert thresholds, backup/restore drills and disaster-recovery validation remain separate production gates. Human-session idle expiry is implemented separately in [Phase 7.18](PHASE_7_18_SCC_SESSION_LIFECYCLE.md).
 - This phase provides a reusable worker authorization boundary; it does not itself deploy or mount that boundary in SCC's live host application.
