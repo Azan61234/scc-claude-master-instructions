@@ -28,7 +28,9 @@ export function evaluateKeyRetirement({ keyIds, usage } = {}) {
     const identity = row.keyId + "\u0000" + row.purpose;
     if (seen.has(identity)) throw new TypeError("usage contains duplicate key/purpose rows");
     seen.add(identity);
-    totals.set(row.keyId, totals.get(row.keyId) + row.activeCount);
+    const total = totals.get(row.keyId) + row.activeCount;
+    if (!Number.isSafeInteger(total)) throw new RangeError("aggregated reference count exceeds the safe integer range");
+    totals.set(row.keyId, total);
   }
 
   return Object.freeze(keys.map(keyId => Object.freeze({
