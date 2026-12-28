@@ -524,21 +524,22 @@ export function createPostgresIdentityStore({ pool } = {}) {
       if (!Number.isInteger(idleTimeoutMs) || idleTimeoutMs < 60_000 || idleTimeoutMs > 24 * 60 * 60 * 1000) {
         throw new RangeError("idleTimeoutMs must be between one minute and 24 hours");
       }
-      const idleCutoff = new Date(at.getTime() - idleTimeoutMs);
-      // Validate idle/absolute expiry and refresh last_seen_at atomically. This
-      // avoids a separate read-then-touch race with concurrent revocation.
+      // Use PostgreSQL's clock for both activity timestamps and idle comparison;
+      // application/database clock skew must not invalidate a freshly issued session.
+      // Check idle/absolute expiry and refresh last_seen_at in one statement, avoiding
+      // a separate read-then-touch race with concurrent revocation.
       const result = await pool.query(
         `UPDATE scc_auth_sessions AS s
-            SET last_seen_at = $3
+            SET last_seen_at = NOW()
            FROM scc_principals AS p
           WHERE s.session_hash = $1 AND s.key_id = $2
             AND s.principal_id = p.principal_id
             AND s.revoked_at IS NULL AND s.expires_at > $3
-            AND s.last_seen_at > $4
+            AND s.last_seen_at > NOW() - ($4 * INTERVAL '1 millisecond')
             AND p.status = 'active'
           RETURNING s.session_hash, s.key_id, s.principal_id, s.created_at,
                     s.last_seen_at, s.expires_at, s.rotated_from`,
-        [digest, key, at, idleCutoff]
+        [digest, key, at, idleTimeoutMs]
       );
       const row = result.rows[0];
       if (!row) return null;
