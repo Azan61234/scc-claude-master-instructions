@@ -91,8 +91,8 @@ test("active session lookup requires the matching key id and returns no raw cred
   assert.equal(session.keyId, "session-v2");
   assert.equal(Object.hasOwn(session, "credential"), false);
   assert.match(pool.calls[0].sql, /UPDATE scc_auth_sessions AS s/);
-  assert.match(pool.calls[0].sql, /s\.last_seen_at > \$4/);
-  assert.equal(pool.calls[0].values[3].getTime(), pool.calls[0].values[2].getTime() - 60_000);
+  assert.match(pool.calls[0].sql, /s\.last_seen_at > NOW\(\) - \(\$4 \* INTERVAL '1 millisecond'\)/);
+  assert.equal(pool.calls[0].values[3], 60_000);
 });
 
 test("membership resolution binds trusted tenant/project context and deduplicates permissions", async () => {
