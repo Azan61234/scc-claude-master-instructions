@@ -1084,6 +1084,46 @@ export function createPostgresIdentityStore({ pool } = {}) {
       });
     },
 
+    /** Return live identity references before an operator retires a key version. */
+    async inspectKeyUsage({ keyIds, now = new Date() } = {}) {
+      if (!Array.isArray(keyIds) || keyIds.length < 1 || keyIds.length > 32) {
+        throw new RangeError("keyIds must contain between 1 and 32 versions");
+      }
+      const keys = keyIds.map((keyId, index) => requiredText(keyId, "keyIds[" + index + "]", 128));
+      if (new Set(keys).size !== keys.length) throw new TypeError("keyIds must be unique");
+      const at = validDate(now, "now");
+      const result = await pool.query(
+        `SELECT key_id, purpose, COUNT(*)::integer AS active_count
+           FROM (
+             SELECT key_id, 'human_session' AS purpose FROM scc_auth_sessions
+              WHERE key_id = ANY($1::text[]) AND revoked_at IS NULL AND expires_at > $2
+             UNION ALL
+             SELECT key_id, 'password_reset' AS purpose FROM scc_password_reset_tokens
+              WHERE key_id = ANY($1::text[]) AND consumed_at IS NULL AND expires_at > $2
+             UNION ALL
+             SELECT key_id, 'email_verification' AS purpose FROM scc_email_verification_tokens
+              WHERE key_id = ANY($1::text[]) AND consumed_at IS NULL AND expires_at > $2
+             UNION ALL
+             SELECT key_id, 'mfa_recovery_code' AS purpose FROM scc_mfa_recovery_codes
+              WHERE key_id = ANY($1::text[]) AND consumed_at IS NULL
+             UNION ALL
+             SELECT key_id, 'service_credential' AS purpose FROM scc_service_credentials
+              WHERE key_id = ANY($1::text[]) AND revoked_at IS NULL AND expires_at > $2
+             UNION ALL
+             SELECT encryption_key_id AS key_id, 'mfa_encryption' AS purpose FROM scc_mfa_factors
+              WHERE encryption_key_id = ANY($1::text[]) AND disabled_at IS NULL
+           ) live_refs
+          GROUP BY key_id, purpose
+          ORDER BY key_id, purpose`,
+        [keys, at]
+      );
+      return Object.freeze(result.rows.map(row => Object.freeze({
+        keyId: row.key_id,
+        purpose: row.purpose,
+        activeCount: Number(row.active_count)
+      })));
+    },
+
     async recordSecurityEvent({
       eventId, actorPrincipalId = null, tenantId = null, projectId = null,
       eventType, outcome, correlationId = null, metadata = {}
