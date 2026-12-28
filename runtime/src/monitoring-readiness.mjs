@@ -22,7 +22,7 @@ export function evaluateMonitoringReadiness({ evidence } = {}) {
       item.status === "verified" &&
       typeof item.evidenceRef === "string" && item.evidenceRef.trim().length > 0 &&
       typeof item.reviewedAt === "string" &&
-      /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?Z$/.test(item.reviewedAt) &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(item.reviewedAt) &&
       Number.isFinite(Date.parse(item.reviewedAt));
     return Object.freeze({
       control,
