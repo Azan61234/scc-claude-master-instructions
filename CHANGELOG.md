@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased — SCC 2.1.0 hybrid orchestration foundation
+- Added an identity key-retirement preflight inventory reporting live references by key version and credential purpose; expired, consumed, revoked and disabled references do not block retirement.
 - Added configurable human-session idle timeout enforcement with an atomic PostgreSQL check-and-touch query; idle, revoked, expired and inactive-principal sessions fail closed.
 - Added a verified, dated Anthropic model catalogue example with runtime override guidance; model IDs must be rechecked before deployment.
 - Added a machine-readable logical specialist registry, JSON Schema and dependency-free validation tooling.

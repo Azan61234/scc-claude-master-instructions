@@ -249,6 +249,30 @@ test("recovery codes are replaced transactionally and consumed once", async () =
   }), /unique/);
 });
 
+test("key usage inspection counts only live identity references and validates key versions", async () => {
+  const pool = fakePool({ rows: [
+    { key_id: "session-v1", purpose: "human_session", active_count: 2 },
+    { key_id: "session-v1", purpose: "service_credential", active_count: 1 },
+    { key_id: "mfa-v1", purpose: "mfa_encryption", active_count: 3 }
+  ] });
+  const store = createPostgresIdentityStore({ pool });
+  const usage = await store.inspectKeyUsage({ keyIds: ["session-v1", "mfa-v1"] });
+  assert.deepEqual(usage, [
+    { keyId: "session-v1", purpose: "human_session", activeCount: 2 },
+    { keyId: "session-v1", purpose: "service_credential", activeCount: 1 },
+    { keyId: "mfa-v1", purpose: "mfa_encryption", activeCount: 3 }
+  ]);
+  assert.match(pool.calls[0].sql, /scc_auth_sessions/);
+  assert.match(pool.calls[0].sql, /scc_password_reset_tokens/);
+  assert.match(pool.calls[0].sql, /scc_email_verification_tokens/);
+  assert.match(pool.calls[0].sql, /scc_mfa_recovery_codes/);
+  assert.match(pool.calls[0].sql, /scc_service_credentials/);
+  assert.match(pool.calls[0].sql, /scc_mfa_factors/);
+  assert.deepEqual(pool.calls[0].values[0], ["session-v1", "mfa-v1"]);
+  await assert.rejects(store.inspectKeyUsage({ keyIds: [] }), /between 1 and 32/);
+  await assert.rejects(store.inspectKeyUsage({ keyIds: ["session-v1", "session-v1"] }), /unique/);
+});
+
 test("security audit input is bounded and tenant/project scope must be paired", async () => {
   const pool = fakePool();
   const store = createPostgresIdentityStore({ pool });
