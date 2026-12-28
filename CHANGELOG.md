@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased — SCC 2.1.0 hybrid orchestration foundation
+- Added configurable human-session idle timeout enforcement with an atomic PostgreSQL check-and-touch query; idle, revoked, expired and inactive-principal sessions fail closed.
 - Added a verified, dated Anthropic model catalogue example with runtime override guidance; model IDs must be rechecked before deployment.
 - Added a machine-readable logical specialist registry, JSON Schema and dependency-free validation tooling.
 - Added hybrid runtime, model routing, memory/context, evaluation, security threat model and phased implementation specifications.

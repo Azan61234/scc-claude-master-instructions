@@ -58,6 +58,7 @@ export function createSccIdentitySubsystem({
   recoveryKeyId,
   serviceCredentialKeyId,
   sessionTtlMs = 8 * 60 * 60 * 1000,
+  idleTimeoutMs = Math.min(sessionTtlMs, 30 * 60 * 1000),
   maxBodyBytes = 16 * 1024,
   rateLimitPrefix = "scc:ratelimit:",
   maxArgon2Concurrent = 2,
@@ -114,7 +115,7 @@ export function createSccIdentitySubsystem({
     ...(randomBytesImpl ? { randomBytesImpl } : {})
   });
   const identityRuntime = createSccIdentityRuntime({
-    store, keyring, sessionKeyId, sessionTtlMs, now, randomBytesImpl, onDecision
+    store, keyring, sessionKeyId, sessionTtlMs, idleTimeoutMs, now, randomBytesImpl, onDecision
   });
   const authorizeMfaOperation = async ({ principalId, action, authContext } = {}) => {
     if (!authContext || typeof authContext !== "object" || Array.isArray(authContext)) return false;

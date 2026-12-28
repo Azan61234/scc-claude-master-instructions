@@ -19,14 +19,17 @@ function fixture({ keyId = "session-v2", principalActive = true } = {}) {
       sessions.set(input.sessionHash, {
         sessionHash: input.sessionHash, sessionId: input.sessionHash,
         keyId: input.keyId, principalId: input.principalId,
-        expiresAt: input.expiresAt, revokedAt: null
+        expiresAt: input.expiresAt, lastSeenAt: new Date(1_000_000), revokedAt: null
       });
       return { principalId: input.principalId };
     },
-    async findActiveSession({ sessionHash, keyId, now }) {
+    async findActiveSession({ sessionHash, keyId, now, idleTimeoutMs }) {
       const session = sessions.get(sessionHash);
+      const at = new Date(now).getTime();
       if (!session || session.keyId !== keyId || session.revokedAt ||
-          new Date(session.expiresAt).getTime() <= new Date(now).getTime()) return null;
+          new Date(session.expiresAt).getTime() <= at ||
+          new Date(session.lastSeenAt).getTime() <= at - idleTimeoutMs) return null;
+      session.lastSeenAt = new Date(at);
       return session;
     },
     async revokeSession({ sessionHash, keyId, revokedAt }) {
@@ -53,7 +56,7 @@ function fixture({ keyId = "session-v2", principalActive = true } = {}) {
     }
   };
   const runtime = createSccIdentityRuntime({
-    store, keyring, sessionKeyId: keyId, sessionTtlMs: 60_000,
+    store, keyring, sessionKeyId: keyId, sessionTtlMs: 60_000, idleTimeoutMs: 60_000,
     now: () => 1_000_000,
     randomBytesImpl: size => Buffer.alloc(size, ++randomCounter)
   });
@@ -99,12 +102,20 @@ test("session runtime accepts a previous key version during key rotation", async
   });
   await f.store.createSession({
     sessionHash: oldToken.digest, keyId: oldToken.keyId,
-    principalId: "human-1", expiresAt: new Date(1_060_000)
+    principalId: "human-1", expiresAt: new Date(1_060_000), lastSeenAt: new Date(1_000_000)
   });
   const identity = await f.runtime.authenticate({ credential: oldToken.token });
   assert.equal(identity.subject, "human-1");
   assert.equal(await f.runtime.revokeSession({ credential: oldToken.token }), true);
   assert.equal(await f.runtime.authenticate({ credential: oldToken.token }), null);
+});
+
+test("idle timeout rejects an inactive session before absolute expiry", async () => {
+  const f = fixture();
+  const issued = await f.runtime.issueSession({ principalId: "human-1" });
+  const stored = [...f.sessions.values()][0];
+  stored.lastSeenAt = new Date(900_000);
+  assert.equal(await f.runtime.authenticate({ credential: issued.credential }), null);
 });
 
 test("runtime refuses to issue a session for an inactive or unknown principal", async () => {
@@ -121,4 +132,8 @@ test("runtime validates dependencies, key identifier and session TTL", () => {
   assert.throws(() => createSccIdentityRuntime({
     store: f.store, keyring: f.keyring, sessionKeyId: "session-v2", sessionTtlMs: 1
   }), /sessionTtlMs/);
+  assert.throws(() => createSccIdentityRuntime({
+    store: f.store, keyring: f.keyring, sessionKeyId: "session-v2",
+    sessionTtlMs: 60_000, idleTimeoutMs: 120_000
+  }), /idleTimeoutMs/);
 });

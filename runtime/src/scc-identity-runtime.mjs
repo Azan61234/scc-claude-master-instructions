@@ -18,6 +18,7 @@ export function createSccIdentityRuntime({
   keyring,
   sessionKeyId,
   sessionTtlMs = 8 * 60 * 60 * 1000,
+  idleTimeoutMs = Math.min(sessionTtlMs, 30 * 60 * 1000),
   now = Date.now,
   randomBytesImpl,
   onDecision
@@ -36,6 +37,10 @@ export function createSccIdentityRuntime({
   if (!Number.isInteger(sessionTtlMs) || sessionTtlMs < 60_000 || sessionTtlMs > 30 * 24 * 60 * 60 * 1000) {
     throw new RangeError("sessionTtlMs must be between one minute and 30 days");
   }
+  if (!Number.isInteger(idleTimeoutMs) || idleTimeoutMs < 60_000 ||
+      idleTimeoutMs > sessionTtlMs || idleTimeoutMs > 24 * 60 * 60 * 1000) {
+    throw new RangeError("idleTimeoutMs must be between one minute and the absolute session TTL");
+  }
   if (typeof now !== "function") throw new TypeError("now must be a function");
 
   async function verifyCredential({ credential } = {}) {
@@ -46,7 +51,8 @@ export function createSccIdentityRuntime({
       const session = await store.findActiveSession({
         sessionHash: derived.digest,
         keyId: derived.keyId,
-        now: new Date(now())
+        now: new Date(now()),
+        idleTimeoutMs
       });
       if (!session) return null;
       return {
