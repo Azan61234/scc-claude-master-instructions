@@ -118,6 +118,7 @@
 - [ ] Production secret-manager integration, credential rotation and least-privilege review.
 - [x] Bounded-cardinality Prometheus text exporter for the fixed runtime counters/gauges; no dynamic labels or tenant/task identifiers.
 - [x] Framework-neutral `/metrics` handler requiring an injected fail-closed monitoring authorization check.
+- [x] Add a bounded runtime alert evaluator for allowlisted counters/gauges, validated threshold rules, immutable decisions and aggregate severity; keep thresholds deployment-measured and notifications external. See [Phase 7.22](PHASE_7_22_RUNTIME_ALERT_EVALUATION.md).
 - [ ] Production monitoring identity integration, alert thresholds, measured SLO baselines and incident runbooks.
 - [ ] Backup/restore and disaster-recovery drills; production topology/failover validation.
 - [ ] Controlled rollout, pause/kill switch, rollback and access/retention reviews.

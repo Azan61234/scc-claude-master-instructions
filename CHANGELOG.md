@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased — SCC 2.1.0 hybrid orchestration foundation
+- Added a bounded runtime alert evaluator for fixed-cardinality metrics with validated rules, immutable decisions and warning/critical aggregation; production thresholds and notification delivery remain deployment-owned.
 - Added an evidence-gated credential-rotation readiness evaluator requiring issuance cutover, zero live identity references and external-consumer review.
 - Added an identity key-retirement preflight inventory reporting live references by key version and credential purpose; expired, consumed, revoked and disabled references do not block retirement.
 - Added a fail-closed key-retirement decision helper that aggregates live references and rejects malformed or out-of-scope inventory results.
